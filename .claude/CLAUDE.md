@@ -260,6 +260,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       giữ chỗ; món Product Bundle = số ly tối đa theo định mức), server khóa Bin + chạy lại khi xung đột khóa (MariaDB 1020), độc lập Allow Negative
       Stock; webhook thiếu tồn -> giữ Draft + needs_review; Stock Ledger Entry tăng phiên bản; `MYPOS Menu Item.send_to_kitchen` (đơn không món pha chế
       -> "Đã làm" ngay). **Đã test Pass** (selfcheck 31/31, 2026-11-29, `0e14934`, `d7a33be`). Rule: `mypos/docs/rules/stock.md`
+- [x] Dữ liệu test 0.3.0 (`tools/seed --stage 3`, s19 + s20-s27): cờ Gửi pha chế, 18 thẻ bàn NH/LL/TD, 3 nhóm tùy chọn (topping chỉ Trà /
+      Trà sữa), 2 Pricing Rule theo món, 24 Product Bundle / 174 dòng, 6 user pha chế / quản lý @example.com + Applicable for Users +
+      27 User Permission, tồn test (Stock Reconciliation đánh dấu Comment "SEED TEST STOCK"). Mật khẩu dev chỉ qua biến môi trường.
+      **Đã apply + duyệt** (2026-11-29, `f78c98f`). Tồn đọng: Pricing Rule giảm % toàn hóa đơn chưa kiểm với mypos. Chi tiết: `tools/seed/README.md`
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 

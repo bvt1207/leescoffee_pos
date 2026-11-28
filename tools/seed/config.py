@@ -133,11 +133,11 @@ MANAGER_WAREHOUSE_DOCTYPES = ("Stock Entry", "Stock Reconciliation", "Bin")
 
 # s27: TỒN TEST (Q5) — Stock Reconciliation riêng, ghi chú TEST_STOCK_MARKER để dễ tìm / Cancel khi gỡ.
 # (khóa chi nhánh, mã, số lượng mới). Kết quả dự kiến: Thủ Đức TP-007 S/M/L = 0 (hết Đào ngâm) + nước suối = 0;
-# Lê Lợi sữa tươi 250 ml -> Latte L = 0, size khác còn ít; Nguyễn Huệ Croissant = 2 (bán chạm mức tồn).
+# Lê Lợi sữa tươi 250 ml -> Latte L = 0, size khác còn ít; Nguyễn Huệ Croissant tồn sổ 12.
 TEST_STOCK_MARKER = "SEED TEST STOCK mypos 0.3.0"
 TEST_STOCK = (
     ("C", "NL-009", 0),
     ("C", "TP-002", 0),
     ("B", "NL-002", 250),  # Latte L cần 280 ml -> 0; Latte S/M (160/220) = 1; Bạc xỉu, trà sữa còn 1-3
-    ("A", "TP-001", 2),
+    ("A", "TP-001", 12),  # 2026-11-29: Van bán hết 2 -> nâng tồn sổ 12 (khả dụng ~10 khi còn 2 đơn chưa gộp)
 )

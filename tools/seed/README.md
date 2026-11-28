@@ -172,7 +172,7 @@ Quyết định Van 2026-11-29 (Q1-Q6). Stage 3 chạy lại s19 (cờ "Gửi ph
 | s24_staff_user | `pha-che.{nh,ll,td}@example.com` (POS KITCHEN), `quan-ly.{nh,ll,td}@example.com` (POS MANAGER + Sales User, Sales Manager, Stock User, Auditor) | 6 |
 | s25_staff_profile | Thêm pha chế + quản lý vào Applicable for Users của POS Profile chi nhánh mình (Default) | 3 profile |
 | s26_user_permission | POS Profile + Branch (mọi doctype) cho thu ngân / pha chế / quản lý; Warehouse cho quản lý chỉ ở Stock Entry, Stock Reconciliation, Bin | 27 |
-| s27_test_stock | TỒN TEST: Thủ Đức Đào ngâm = 0, nước suối = 0; Lê Lợi sữa tươi = 250 ml; Nguyễn Huệ Croissant = 2; in bảng sức chứa | 3 chứng từ |
+| s27_test_stock | TỒN TEST: Thủ Đức Đào ngâm = 0, nước suối = 0; Lê Lợi sữa tươi = 250 ml; Nguyễn Huệ Croissant tồn sổ = 12 (2026-11-29, trước đó 2); in bảng sức chứa | 3 chứng từ |
 
 Mật khẩu dev (Q6): chỉ khi thêm `--reset-staff-passwords`, giá trị lấy từ biến môi trường `SEED_STAFF_PASSWORD` của lệnh
 (không ghi vào file nào), áp cho ĐÚNG 3 thu ngân thử + 6 nhân viên thử (@example.com), không bao giờ Administrator / user khác.
