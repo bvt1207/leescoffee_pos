@@ -256,6 +256,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       ≤ 300 giây, chống phát lại) thay "API Key" (Frappe 16.61 trả 401); xóa field SePay cũ bằng patch `v1_remove_sepay_api_key`; bản **0.2.0**
       + `mypos/CHANGELOG.md`. **Đã test Pass** (selfcheck 25/25 + webhook thật qua Postman 2026-11-28, `a93cf2f`, `2d6dd46`).
       Rule: `mypos/docs/rules/sepay.md` §1
+- [x] Tồn kho trên /pos + chặn bán vượt tồn + cờ "Gửi pha chế" (bản **0.3.0**): tồn khả dụng theo kho POS Profile (trừ đã bán chưa gộp + đơn nháp
+      giữ chỗ; món Product Bundle = số ly tối đa theo định mức), server khóa Bin + chạy lại khi xung đột khóa (MariaDB 1020), độc lập Allow Negative
+      Stock; webhook thiếu tồn -> giữ Draft + needs_review; Stock Ledger Entry tăng phiên bản; `MYPOS Menu Item.send_to_kitchen` (đơn không món pha chế
+      -> "Đã làm" ngay). **Đã test Pass** (selfcheck 31/31, 2026-11-29, `0e14934`, `d7a33be`). Rule: `mypos/docs/rules/stock.md`
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
