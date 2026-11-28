@@ -77,6 +77,9 @@ POS_PROFILE_PREFIX = "POS - "  # "POS - Chi nhánh LC Thủ Đức"
 MENU_PREFIX = "Menu - "  # "Menu - Chi nhánh LC Thủ Đức" (1 menu / Price List bán của chi nhánh)
 # Thứ tự món = thứ tự tab nhóm trên /pos: Cà phê -> Trà -> Trà sữa -> Đồ uống (nước suối) -> Bánh ngọt.
 MENU_ITEMS = ("TP-003", "TP-004", "TP-005", "TP-006", "TP-007", "TP-008", "TP-009", "TP-010", "TP-002", "TP-001")
+# Món KHÔNG gửi pha chế (cờ "Gửi pha chế" = 0 trên dòng MYPOS Menu, mypos 0.3.0): bánh + nước đóng chai, thu ngân giao tại quầy.
+# Món còn lại của MENU_ITEMS = 1 (đồ uống pha chế). Dữ liệu demo -> đặt ở seed, không đặt trong app (white-label).
+MENU_NO_KITCHEN = ("TP-001", "TP-002")
 # Thu ngân thử: 1 user / chi nhánh, mặc định ở POS Profile chi nhánh đó. Mật khẩu Van tự đặt trên Desk.
 TEST_CASHIERS = {
     "A": "thungan.nguyenhue@example.com",

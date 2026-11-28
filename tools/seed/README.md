@@ -112,7 +112,7 @@ chưa cấu hình SePay (script không ghi secret).
 |---|---|---|
 | s17_cashier_user | `thungan.nguyenhue / thungan.leloi / thungan.thuduc @example.com`, role POS CASHIER, không mật khẩu, không email | 3 |
 | s18_pos_profile | "POS - Chi nhánh LC ...": kho con, Price List bán, Branch, khách vãng lai, Cost Center, TK Sales / COGS / Write Off / Cash (tiền thừa) của chi nhánh; Payments = Cash (Default) + QR Bank Transfer của chi nhánh; Applicable for Users = thu ngân thử của chi nhánh (Default) | 3 |
-| s19_mypos_menu | "Menu - Chi nhánh LC ...", Price List bán của chi nhánh, 10 món: TP-003..TP-010 (template, POS hiện S/M/L), TP-002, TP-001 | 3 |
+| s19_mypos_menu | "Menu - Chi nhánh LC ...", Price List bán của chi nhánh, 10 món: TP-003..TP-010 (template, POS hiện S/M/L), TP-002, TP-001; cờ "Gửi pha chế" (mypos 0.3.0): `config.MENU_NO_KITCHEN` (TP-001, TP-002) = 0, còn lại = 1, lệch thì sửa đúng dòng (idempotent; chưa migrate 0.3.0 → chỉ cảnh báo) | 3 |
 
 ```bash
 REPO="/mnt/c/Users/ADMIN/OneDrive/Pictures/Năm 4 UIT/ERPNEXT/PROJECTPOS"
