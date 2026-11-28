@@ -87,3 +87,57 @@ TEST_CASHIERS = {
     "C": "thungan.thuduc@example.com",
 }
 CASHIER_ROLE = "POS CASHIER"
+
+# --- Giai đoạn 3 (quyết định Van 2026-11-29): dữ liệu test mypos 0.3.0 (s20-s27) ------------------------------
+BRANCH_CODE = {"A": "NH", "B": "LL", "C": "TD"}  # tiền tố thẻ bàn / email nhân viên
+
+# s20: thẻ bàn — buzzer_number là TÊN bản ghi (duy nhất toàn site) -> "NH1".."NH6", "LL1".., "TD1".. (Q2-a)
+BUZZERS_PER_BRANCH = 6
+
+# s21: tùy chọn món (MYPOS Option Group), nhận diện theo title. Phụ thu chỉ cho topping (cộng SAU CTKM, options.md §9).
+OPTION_GROUPS = (
+    {"title": "Mức đường", "selection_type": "Chọn 1", "required": 1, "sort_order": 10, "legacy_field": "sugar_level",
+     "values": (("0%", 0, 0), ("30%", 0, 0), ("50%", 0, 0), ("70%", 0, 0), ("100%", 1, 0)),
+     "targets": (("Item Group", "Đồ uống", 0), ("Item", "TP-002", 1))},
+    {"title": "Mức đá", "selection_type": "Chọn 1", "required": 1, "sort_order": 20, "legacy_field": "ice_level",
+     "values": (("0%", 0, 0), ("50%", 0, 0), ("70%", 0, 0), ("100%", 1, 0)),
+     "targets": (("Item Group", "Đồ uống", 0), ("Item", "TP-002", 1))},
+    {"title": "Topping", "selection_type": "Chọn nhiều", "required": 0, "sort_order": 30, "legacy_field": "none",
+     "values": (("Trân châu", 0, 10000), ("Thạch", 0, 5000), ("Kem cheese", 0, 15000)),
+     "targets": (("Item Group", "Trà", 0), ("Item Group", "Trà sữa", 0))},  # Q3: cà phê chỉ có đường + đá
+)  # values: (label, is_default, extra_price); targets: (target_type, item_group | item, exclude)
+
+# s22: khuyến mãi = Pricing Rule chuẩn ERPNext theo MÓN (mypos tính theo tổng qty mỗi mã, options.md §7), nhận diện theo title.
+# Q4-a: luật giảm % TOÀN HÓA ĐƠN chưa kiểm với mypos -> tồn đọng, không nạp.
+PRICING_RULES = (
+    {"title": "Latte từ 2 ly giảm 10%", "item_code": "TP-006", "rate_or_discount": "Discount Percentage",
+     "discount_percentage": 10, "discount_amount": 0, "min_qty": 2},
+    {"title": "Croissant giảm 5.000", "item_code": "TP-001", "rate_or_discount": "Discount Amount",
+     "discount_percentage": 0, "discount_amount": 5000, "min_qty": 0},
+)
+
+# s24: nhân viên thử mỗi chi nhánh (Q1: @example.com). Role đúng tên trong app mypos; quản lý kèm role ERPNext (roles.md §1).
+KITCHEN_ROLE = "POS KITCHEN"
+MANAGER_ROLE = "POS MANAGER"
+MANAGER_EXTRA_ROLES = ("Sales User", "Sales Manager", "Stock User", "Auditor")
+STAFF = {
+    "A": {"kitchen": "pha-che.nh@example.com", "manager": "quan-ly.nh@example.com"},
+    "B": {"kitchen": "pha-che.ll@example.com", "manager": "quan-ly.ll@example.com"},
+    "C": {"kitchen": "pha-che.td@example.com", "manager": "quan-ly.td@example.com"},
+}
+# Mật khẩu dev: CHỈ đọc từ biến môi trường này khi chạy với --reset-staff-passwords (Q6), không bao giờ ghi vào file.
+STAFF_PASSWORD_ENV = "SEED_STAFF_PASSWORD"
+
+# s26: User Permission. Warehouse chỉ cho quản lý, giới hạn doctype (Item có bảng kho mặc định -> không áp mọi doctype).
+MANAGER_WAREHOUSE_DOCTYPES = ("Stock Entry", "Stock Reconciliation", "Bin")
+
+# s27: TỒN TEST (Q5) — Stock Reconciliation riêng, ghi chú TEST_STOCK_MARKER để dễ tìm / Cancel khi gỡ.
+# (khóa chi nhánh, mã, số lượng mới). Kết quả dự kiến: Thủ Đức TP-007 S/M/L = 0 (hết Đào ngâm) + nước suối = 0;
+# Lê Lợi sữa tươi 250 ml -> Latte L = 0, size khác còn ít; Nguyễn Huệ Croissant = 2 (bán chạm mức tồn).
+TEST_STOCK_MARKER = "SEED TEST STOCK mypos 0.3.0"
+TEST_STOCK = (
+    ("C", "NL-009", 0),
+    ("C", "TP-002", 0),
+    ("B", "NL-002", 250),  # Latte L cần 280 ml -> 0; Latte S/M (160/220) = 1; Bạc xỉu, trà sữa còn 1-3
+    ("A", "TP-001", 2),
+)

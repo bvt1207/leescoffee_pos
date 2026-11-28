@@ -39,6 +39,9 @@ def branch_setup(ctx):
             "cash_mode": m["Cash"],
             "bank_mode": m["Bank"],
             "cashier": config.TEST_CASHIERS[k],
+            "code": config.BRANCH_CODE[k],
+            "kitchen": config.STAFF[k]["kitchen"],
+            "manager": config.STAFF[k]["manager"],
             "pos_profile": f"{config.POS_PROFILE_PREFIX}{branch[k]}",
             "menu": f"{config.MENU_PREFIX}{branch[k]}",
         }

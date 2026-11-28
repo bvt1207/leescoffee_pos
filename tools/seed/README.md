@@ -158,6 +158,50 @@ cd ~/frappe-bench && bench --site local.com mariadb -e "select i.name, i.pos_pro
 
 Nếu sai: gửi yêu cầu sửa mypos riêng (chưa sửa code ở bước seed).
 
+## Giai đoạn 3 — dữ liệu test mypos 0.3.0 (`--stage 3`)
+
+Quyết định Van 2026-11-29 (Q1-Q6). Stage 3 chạy lại s19 (cờ "Gửi pha chế") rồi s20-s27. Cấu hình ở `config.py` (mục Giai đoạn 3).
+
+| Bước | Việc | Số |
+|---|---|---|
+| s19_mypos_menu | Cờ "Gửi pha chế": TP-001, TP-002 = 0, còn lại = 1; menu có món trùng -> dừng (không tự xóa) | 3 menu |
+| s20_buzzer | Thẻ bàn `NH1..NH6`, `LL1..LL6`, `TD1..TD6` (tên thẻ duy nhất toàn site), gắn Branch | 18 |
+| s21_option_group | "Mức đường" (0/30/50/70/100%, mặc định 100%), "Mức đá" (0/50/70/100%): Đồ uống trừ TP-002; "Topping" (Trân châu +10.000, Thạch +5.000, Kem cheese +15.000): Trà + Trà sữa | 3 |
+| s22_pricing_rule | Pricing Rule theo món: "Latte từ 2 ly giảm 10%" (TP-006, ≥ 2), "Croissant giảm 5.000" (TP-001). Luật giảm % toàn hóa đơn: **tồn đọng** (chưa kiểm với mypos) | 2 |
+| s23_product_bundle | `clean/product_bundle.csv`: kiểm món cha không tồn / nguyên liệu có, đang bật / UOM = stock_uom / định mức > 0 trước khi ghi | 24 (174 dòng) |
+| s24_staff_user | `pha-che.{nh,ll,td}@example.com` (POS KITCHEN), `quan-ly.{nh,ll,td}@example.com` (POS MANAGER + Sales User, Sales Manager, Stock User, Auditor) | 6 |
+| s25_staff_profile | Thêm pha chế + quản lý vào Applicable for Users của POS Profile chi nhánh mình (Default) | 3 profile |
+| s26_user_permission | POS Profile + Branch (mọi doctype) cho thu ngân / pha chế / quản lý; Warehouse cho quản lý chỉ ở Stock Entry, Stock Reconciliation, Bin | 27 |
+| s27_test_stock | TỒN TEST: Thủ Đức Đào ngâm = 0, nước suối = 0; Lê Lợi sữa tươi = 250 ml; Nguyễn Huệ Croissant = 2; in bảng sức chứa | 3 chứng từ |
+
+Mật khẩu dev (Q6): chỉ khi thêm `--reset-staff-passwords`, giá trị lấy từ biến môi trường `SEED_STAFF_PASSWORD` của lệnh
+(không ghi vào file nào), áp cho ĐÚNG 3 thu ngân thử + 6 nhân viên thử (@example.com), không bao giờ Administrator / user khác.
+
+```bash
+REPO="/mnt/c/Users/ADMIN/OneDrive/Pictures/Năm 4 UIT/ERPNEXT/PROJECTPOS"
+PY="$HOME/frappe-bench/env/bin/python"
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run.py" --site local.com --stage 3 --mode dry-run
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run.py" --site local.com --stage 3 --mode trial
+cd ~/frappe-bench && bench --site local.com clear-cache
+# --- dừng, kiểm tra ---
+cd ~/frappe-bench && bench --site local.com backup
+read -rs SEED_STAFF_PASSWORD && export SEED_STAFF_PASSWORD     # gõ mật khẩu dev, không hiện, không lưu lịch sử
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run.py" --site local.com --stage 3 --mode apply --reset-staff-passwords
+unset SEED_STAFF_PASSWORD
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run.py" --site local.com --stage 3 --mode dry-run   # toàn skipped
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run_tests.py" --site local.com                       # test loader (ZZTEST, tự dọn)
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run_tests.py" --site local.com --after-apply         # kiểm chỉ đọc
+```
+
+User Permission chỉ tác dụng trên Desk; `/pos` đọc bằng `get_all`, cô lập theo Applicable for Users (s25).
+
+### Gỡ tồn test (s27)
+
+Stock Reconciliation v16 không có ô ghi chú: chứng từ tồn test có Comment "SEED TEST STOCK mypos 0.3.0". Tìm:
+Desk -> Comment, lọc Content chứa "SEED TEST STOCK", hoặc bench console:
+`from seed.s27_test_stock import test_stock_docs` (sau khi thêm `tools/` vào sys.path) / list view Stock Reconciliation lọc theo ngày.
+Gỡ = mở từng chứng từ -> Cancel (tồn trở về như trước). Chạy lại stage 3 sẽ đặt lại tồn test.
+
 ## Rollback
 
 ```bash

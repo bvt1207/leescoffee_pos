@@ -52,6 +52,9 @@ def load(ctx, rep, rows=None):
             continue
         doc = frappe.get_doc("MYPOS Menu", name)
         have = [r.item_code for r in doc.items]
+        dups = sorted({c for c in have if have.count(c) > 1})
+        if dups:
+            raise SeedError(f"Menu '{name}' có món trùng {dups} -> sửa tay trên Desk rồi chạy lại (không tự xóa dòng)")
         diff = []
         if doc.price_list != pl:
             diff.append(f"price_list {doc.price_list} -> {pl}")

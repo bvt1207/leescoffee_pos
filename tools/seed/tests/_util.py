@@ -48,8 +48,12 @@ def cleanup(*targets, retries=4):
 
 def leftovers(prefix="ZZTEST-"):
     out = {}
-    for dt, field in (("UOM", "name"), ("Item Group", "name"), ("Item", "name"), ("Item Price", "item_code")):
-        n = frappe.db.count(dt, {field: ("like", f"{prefix}%")})
+    checks = (("UOM", "name", prefix), ("Item Group", "name", prefix), ("Item", "name", prefix),
+              ("Item Price", "item_code", prefix), ("Branch", "name", prefix), ("MYPOS Buzzer", "name", prefix),
+              ("MYPOS Option Group", "title", prefix), ("Product Bundle", "new_item_code", prefix),
+              ("User", "name", "zztest."), ("User Permission", "user", "zztest."))
+    for dt, field, pre in checks:
+        n = frappe.db.count(dt, {field: ("like", f"{pre}%")})
         if n:
             out[dt] = n
     return out
