@@ -252,6 +252,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
 - [x] Sửa mypos: Mode of Payment chỉ theo bảng Payments của POS Profile (tiền mặt = Cash, QR / webhook / `/order` = Bank của profile),
       menu /pos chỉ theo Price List của profile. **Đã test Pass** (selfcheck 23/23 + bán thử 2026-11-28, `ae33380`).
       Rule: `mypos/docs/rules/pos_profile.md` §1b
+- [x] Webhook SePay xác thực bằng HMAC-SHA256 (`X-SePay-Signature` / `X-SePay-Timestamp`, secret `Branch.sepay_webhook_secret`, lệch giờ
+      ≤ 300 giây, chống phát lại) thay "API Key" (Frappe 16.61 trả 401); xóa field SePay cũ bằng patch `v1_remove_sepay_api_key`; bản **0.2.0**
+      + `mypos/CHANGELOG.md`. **Đã test Pass** (selfcheck 25/25 + webhook thật qua Postman 2026-11-28, `a93cf2f`, `2d6dd46`).
+      Rule: `mypos/docs/rules/sepay.md` §1
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
