@@ -264,6 +264,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       Trà sữa), 2 Pricing Rule theo món, 24 Product Bundle / 174 dòng, 6 user pha chế / quản lý @example.com + Applicable for Users +
       27 User Permission, tồn test (Stock Reconciliation đánh dấu Comment "SEED TEST STOCK"). Mật khẩu dev chỉ qua biến môi trường.
       **Đã apply + duyệt** (2026-11-29, `f78c98f`). Tồn đọng: Pricing Rule giảm % toàn hóa đơn chưa kiểm với mypos. Chi tiết: `tools/seed/README.md`
+- [x] Điều hướng Desk Frappe 16.61 (bản **0.3.1**): Dock `mypos/dock/mypos/mypos.json` một dòng Sidebar "MYPOS" (rail trái), lọc role ở 4 mục
+      Workspace của Sidebar (mục DocType / URL không lọc role nên không đưa vào Sidebar); bỏ 4 Desktop Icon + `desktop_icon_check`, thêm `dock_check`
+      (vẫn 31 test); không cần patch (migrate tự dọn Desktop Icon mồ côi). **Đã test Pass** (2026-11-30, Van báo Pass, `c00e1c2`).
+      Rule: `mypos/docs/rules/workspace.md` §2
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
