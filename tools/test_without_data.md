@@ -31,6 +31,17 @@ bench --site local.com execute mypos.selfcheck.check_everything.check_everything
 
 Từng test, bench console, kết quả mong đợi: `mypos/docs/testing.md` §4–§5.
 
+Điều hướng Desk (0.3.1) không cần dữ liệu quán: sau migrate + `bench --site local.com clear-cache`, chạy riêng
+
+```bash
+bench --site local.com execute mypos.selfcheck.dock_check.check_dock          # Dock "mypos" + Sidebar theo role (user tạm)
+bench --site local.com execute mypos.selfcheck.sidebar_check.check_sidebar
+bench --site local.com execute mypos.selfcheck.apps_screen_roles_check.check_apps_screen_roles
+```
+
+Bench nâng cấp từ bản ≤ 0.3.0: xóa tay `~/frappe-bench/apps/mypos/mypos/desktop_icon/` (copy không xóa file cũ; migrate tự dọn
+Desktop Icon trong DB nếu có).
+
 ## 3. Dọn
 
 ```bash

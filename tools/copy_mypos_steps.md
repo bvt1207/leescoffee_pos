@@ -10,7 +10,7 @@ Chạy từ Windows (Git Bash) qua `wsl.exe`: ghi khối lệnh vào `tools/_wsl
 
 Kỳ vọng ở thời điểm viết (branch `mypos-port`): SRC có **209 file** (không tính `node_modules`, `__pycache__`, output build
 `mypos/public/{pos,order}`), 9 nhóm: gốc app 9, docs 18, pos 77, package gốc 5, setup/fixtures/selfcheck/patches/config/templates 35,
-desktop_icon 4, public/www 10, module api/doctype 46, workspace/sidebar 5.
+dock 1 (từ 0.3.1; trước là desktop_icon 4), public/www 10, module api/doctype 46, workspace/sidebar 5.
 
 ---
 
@@ -67,7 +67,7 @@ Khôi phục khi cần: `tar -xzf "$BK" -C "$HOME/frappe-bench/apps"` (ghi đè 
 ```bash
 cd "$DST" && mkdir -p \
   docs docs/rules \
-  mypos mypos/config mypos/desktop_icon mypos/fixtures mypos/patches mypos/selfcheck mypos/setup \
+  mypos mypos/config mypos/dock/mypos mypos/fixtures mypos/patches mypos/selfcheck mypos/setup \
   mypos/public mypos/public/images mypos/public/js mypos/templates mypos/templates/pages mypos/www \
   mypos/mypos mypos/mypos/api mypos/mypos/sidebar/mypos \
   mypos/mypos/doctype/branch_config mypos/mypos/doctype/mypos_banner mypos/mypos/doctype/mypos_buzzer \
@@ -131,13 +131,13 @@ copy_group "2 docs"                   '^docs/'
 copy_group "3 pos (frontend)"         '^pos/'
 copy_group "4 package gốc"            '^mypos/[^/]+$'
 copy_group "5 setup/fixtures/selfcheck/patches/config/templates" '^mypos/(setup|fixtures|selfcheck|patches|config|templates)/'
-copy_group "6 desktop_icon"           '^mypos/desktop_icon/'
+copy_group "6 dock"                   '^mypos/dock/'
 copy_group "7 public/www"             '^mypos/(public|www)/'
 copy_group "8 module api/doctype"     '^mypos/mypos/([^/]+$|api/|doctype/)'
 copy_group "9 workspace/sidebar"      '^mypos/mypos/(workspace|sidebar)/'
 ```
 
-Kỳ vọng: 9 / 18 / 77 / 5 / 35 / 4 / 10 / 46 / 5 (tổng 209). Có dòng `cp: ...` lỗi → dừng, gửi output.
+Kỳ vọng (lúc viết, 0.1.0; nhóm 6 nay là `dock` 1 file): 9 / 18 / 77 / 5 / 35 / 4 / 10 / 46 / 5 (tổng 209). Có dòng `cp: ...` lỗi → dừng, gửi output.
 
 ---
 
@@ -170,7 +170,7 @@ find "$DST" \( -path "$DST/.git" -o -name node_modules \) -prune -o -type f -exe
 
 ## Bước 6 — Lệnh tiếp theo (theo thứ tự)
 
-### 6.0 Desktop Icon — đã đối chiếu trên Frappe 16.61 (2026-11-27)
+### 6.0 Desktop Icon — đã đối chiếu trên Frappe 16.61 (2026-11-27) — LỊCH SỬ: đã bỏ ở 0.3.1 (thay bằng Dock, `docs/rules/workspace.md` §2)
 
 Kết quả (chi tiết: `docs/rules/workspace.md` §2): thư mục `apps/mypos/mypos/desktop_icon/` đúng (`get_app_level_directory_path` =
 `get_app_path(app)/desktop_icon`); 4 icon "App" + External, không trỏ Workspace Sidebar → **không phải sửa file icon**. Icon chỉ được nạp khi
