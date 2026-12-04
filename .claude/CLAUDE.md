@@ -272,6 +272,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       đơn, Pha chế, màn khách, hóa đơn; `gift_name_check` (32 test). Không đổi phiên bản. **Đã test Pass** (2026-12-04, Van báo Pass, `5eea3b8`).
       Tồn đọng: dòng tặng không mang cờ Gửi pha chế (coi là cần pha chế). Dữ liệu test: `tools/seed` s28_gift_rule (2 luật tặng, đã apply 2026-12-04).
       Rule: `mypos/docs/rules/options.md` §7
+- [x] mypos **0.4.0** (gộp): card Reports cho Manager / Admin (POS Shift Report, POS Register, Stock Ledger, Stock Projected Qty — bản bọc
+      `Branch Stock Projected Qty` cho Manager, General Ledger, Gross Profit) giới hạn chi nhánh bằng User Permission (Account / Cost Center /
+      Warehouse / POS Profile), quyền mở report bằng Custom Role; Manager chỉ còn POS MANAGER (+ PERMS bù); seed s24 / s26 đã apply; sửa tên hàng tặng.
+      **Đã test Pass** (2026-12-04, Van báo Pass, 34 selfcheck; `c0973e1`, `0de2cc0`, `dc7ade3`, `f9bfb52`). Rule: `mypos/docs/rules/reports.md`
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
