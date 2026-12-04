@@ -268,6 +268,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       Workspace của Sidebar (mục DocType / URL không lọc role nên không đưa vào Sidebar); bỏ 4 Desktop Icon + `desktop_icon_check`, thêm `dock_check`
       (vẫn 31 test); không cần patch (migrate tự dọn Desktop Icon mồ côi). **Đã test Pass** (2026-11-30, Van báo Pass, `c00e1c2`).
       Rule: `mypos/docs/rules/workspace.md` §2
+- [x] Sửa mypos: dòng hàng tặng (Pricing Rule tặng hàng) hiện tên món thay vì mã — món có size "<món gốc> · <size>" — ở giỏ /pos, /order, chi tiết
+      đơn, Pha chế, màn khách, hóa đơn; `gift_name_check` (32 test). Không đổi phiên bản. **Đã test Pass** (2026-12-04, Van báo Pass, `5eea3b8`).
+      Tồn đọng: dòng tặng không mang cờ Gửi pha chế (coi là cần pha chế). Dữ liệu test: `tools/seed` s28_gift_rule (2 luật tặng, đã apply 2026-12-04).
+      Rule: `mypos/docs/rules/options.md` §7
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
