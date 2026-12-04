@@ -136,7 +136,9 @@ STAFF = {
 STAFF_PASSWORD_ENV = "SEED_STAFF_PASSWORD"
 
 # s26: User Permission. Warehouse chỉ cho quản lý, giới hạn doctype (Item có bảng kho mặc định -> không áp mọi doctype).
-MANAGER_WAREHOUSE_DOCTYPES = ("Stock Entry", "Stock Reconciliation", "Bin")
+# "Stock Ledger Entry" (2026-12-04, mypos 0.4.0): report Stock Ledger chỉ lọc kho theo User Permission Warehouse áp cho Stock Ledger Entry
+# (erpnext stock_ledger.py, get_allowed_docs_for_doctype) -> quản lý chỉ thấy kho chi nhánh mình.
+MANAGER_WAREHOUSE_DOCTYPES = ("Stock Entry", "Stock Reconciliation", "Bin", "Stock Ledger Entry")
 
 # s27: TỒN TEST (Q5) — Stock Reconciliation riêng, ghi chú TEST_STOCK_MARKER để dễ tìm / Cancel khi gỡ.
 # (khóa chi nhánh, mã, số lượng mới). Kết quả dự kiến: Thủ Đức TP-007 S/M/L = 0 (hết Đào ngâm) + nước suối = 0;
