@@ -44,5 +44,7 @@ def branch_setup(ctx):
             "manager": config.STAFF[k]["manager"],
             "pos_profile": f"{config.POS_PROFILE_PREFIX}{branch[k]}",
             "menu": f"{config.MENU_PREFIX}{branch[k]}",
+            # mọi tài khoản riêng của chi nhánh (Cash / Bank / Stock / Sales / COGS / Write Off) — User Permission s26
+            "accounts": sorted(ctx.full(v) for v in a.values()),
         }
     return out

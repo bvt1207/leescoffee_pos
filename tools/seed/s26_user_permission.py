@@ -5,6 +5,8 @@
 | POS Profile | thu ngân, pha chế, quản lý | 1 | POS Invoice / ca / Sales Invoice không có field Branch, chỉ link pos_profile |
 | Branch | thu ngân, pha chế, quản lý | 1 | MYPOS Buzzer, MYPOS Order QR, POS Profile link Branch; không có HRMS nên Branch không ở doctype khác |
 | Warehouse | quản lý | 0, chỉ config.MANAGER_WAREHOUSE_DOCTYPES | Item có bảng kho mặc định -> áp mọi doctype dễ chặn nhầm |
+| Account (6 TK chi nhánh) | quản lý | 0, chỉ GL Entry | report General Ledger lọc theo chi nhánh (mypos 0.4.0) |
+| Cost Center | quản lý | 0, GL Entry + Sales Invoice | General Ledger + Gross Profit lọc theo chi nhánh (mypos 0.4.0) |
 Company: không đặt (site 1 Company). Màn /pos đọc bằng get_all -> không bị User Permission ảnh hưởng; cô lập /pos là nhờ
 Applicable for Users (s25).
 Đã có đúng -> bỏ qua; khác apply_to_all / is_default -> sửa; user có User Permission cùng Allow nhưng KHÁC giá trị
@@ -29,6 +31,12 @@ def wanted_rows(ctx):
             out.append({"user": user, "allow": "Branch", "for_value": b["branch"], "applicable_for": None, "is_default": 1})
         for dt in config.MANAGER_WAREHOUSE_DOCTYPES:
             out.append({"user": b["manager"], "allow": "Warehouse", "for_value": b["warehouse"], "applicable_for": dt,
+                        "is_default": 0})
+        for dt in config.MANAGER_ACCOUNT_DOCTYPES:
+            for acc in b["accounts"]:
+                out.append({"user": b["manager"], "allow": "Account", "for_value": acc, "applicable_for": dt, "is_default": 0})
+        for dt in config.MANAGER_COST_CENTER_DOCTYPES:
+            out.append({"user": b["manager"], "allow": "Cost Center", "for_value": b["cost_center"], "applicable_for": dt,
                         "is_default": 0})
     return out
 

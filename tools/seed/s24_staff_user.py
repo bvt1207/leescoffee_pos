@@ -1,7 +1,7 @@
 """Bước 24 (Giai đoạn 3): user pha chế + quản lý thử mỗi chi nhánh (config.STAFF, @example.com) + mật khẩu dev (tùy chọn).
 
-Role đúng tên trong app mypos: pha chế = POS KITCHEN; quản lý = POS MANAGER + role ERPNext config.MANAGER_EXTRA_ROLES.
-User đã có: bật lại + thêm role thiếu (không gỡ role). Không gửi email.
+Role đúng tên trong app mypos: pha chế = POS KITCHEN; quản lý = POS MANAGER (+ config.MANAGER_EXTRA_ROLES, hiện rỗng).
+User đã có: bật lại + thêm role thiếu; quản lý: GỠ config.MANAGER_REMOVED_ROLES (mypos 0.4.0). Không gỡ role nào khác. Không gửi email.
 
 Mật khẩu (Q6): CHỈ khi chạy với --reset-staff-passwords; giá trị đọc từ biến môi trường config.STAFF_PASSWORD_ENV, không ghi
 ở đâu cả, không in ra. Áp cho ĐÚNG danh sách: 3 thu ngân thử (config.TEST_CASHIERS) + 6 nhân viên (config.STAFF) — mọi email
@@ -25,7 +25,8 @@ def _staff_rows(ctx):
         label = b["branch"].replace("Chi nhánh ", "")
         out.append({"email": b["kitchen"], "first_name": "Pha chế", "last_name": label, "roles": [config.KITCHEN_ROLE]})
         out.append({"email": b["manager"], "first_name": "Quản lý", "last_name": label,
-                    "roles": [config.MANAGER_ROLE, *config.MANAGER_EXTRA_ROLES]})
+                    "roles": [config.MANAGER_ROLE, *config.MANAGER_EXTRA_ROLES],
+                    "remove_roles": list(config.MANAGER_REMOVED_ROLES)})
     return out
 
 
@@ -57,8 +58,9 @@ def load(ctx, rep, rows=None, password_users=None):
             continue
         have = set(frappe.get_all("Has Role", filters={"parent": email, "parenttype": "User"}, pluck="role"))
         add = [x for x in r["roles"] if x not in have]
+        remove = [x for x in r.get("remove_roles") or [] if x in have and x not in r["roles"]]
         diff = (["enabled=1"] if not cur.enabled else []) + (["System User"] if cur.user_type != "System User" else [])
-        diff += [f"thêm role {x}" for x in add]
+        diff += [f"thêm role {x}" for x in add] + [f"gỡ role {x}" for x in remove]
         if not diff:
             rep.add("skipped", email)
             continue
@@ -67,6 +69,8 @@ def load(ctx, rep, rows=None, password_users=None):
             doc.enabled, doc.user_type = 1, "System User"
             for x in add:
                 doc.append("roles", {"role": x})
+            if remove:
+                doc.set("roles", [d for d in doc.roles if d.role not in remove])
             doc.save()
         rep.add("updated", email, ", ".join(diff))
 

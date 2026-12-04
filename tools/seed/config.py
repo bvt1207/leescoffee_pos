@@ -126,7 +126,10 @@ GIFT_RULES = (
 # s24: nhân viên thử mỗi chi nhánh (Q1: @example.com). Role đúng tên trong app mypos; quản lý kèm role ERPNext (roles.md §1).
 KITCHEN_ROLE = "POS KITCHEN"
 MANAGER_ROLE = "POS MANAGER"
-MANAGER_EXTRA_ROLES = ("Sales User", "Sales Manager", "Stock User", "Auditor")
+# mypos 0.4.0 (2026-12-04, Van duyệt): quản lý CHỈ còn POS MANAGER; quyền cần thiết nằm trong PERMS của mypos
+# (docs/rules/roles.md §1). s24 gỡ các role cũ dưới đây khỏi quản lý thử (chỉ user @example.com của seed).
+MANAGER_EXTRA_ROLES = ()
+MANAGER_REMOVED_ROLES = ("Sales User", "Sales Manager", "Stock User", "Auditor")
 STAFF = {
     "A": {"kitchen": "pha-che.nh@example.com", "manager": "quan-ly.nh@example.com"},
     "B": {"kitchen": "pha-che.ll@example.com", "manager": "quan-ly.ll@example.com"},
@@ -139,6 +142,10 @@ STAFF_PASSWORD_ENV = "SEED_STAFF_PASSWORD"
 # "Stock Ledger Entry" (2026-12-04, mypos 0.4.0): report Stock Ledger chỉ lọc kho theo User Permission Warehouse áp cho Stock Ledger Entry
 # (erpnext stock_ledger.py, get_allowed_docs_for_doctype) -> quản lý chỉ thấy kho chi nhánh mình.
 MANAGER_WAREHOUSE_DOCTYPES = ("Stock Entry", "Stock Reconciliation", "Bin", "Stock Ledger Entry")
+# mypos 0.4.0: General Ledger / Gross Profit lọc theo chi nhánh qua User Permission (build_match_conditions):
+# Account (6 tài khoản chi nhánh) -> chỉ GL Entry; Cost Center chi nhánh -> GL Entry + Sales Invoice.
+MANAGER_ACCOUNT_DOCTYPES = ("GL Entry",)
+MANAGER_COST_CENTER_DOCTYPES = ("GL Entry", "Sales Invoice")
 
 # s27: TỒN TEST (Q5) — Stock Reconciliation riêng, ghi chú TEST_STOCK_MARKER để dễ tìm / Cancel khi gỡ.
 # (khóa chi nhánh, mã, số lượng mới). Kết quả dự kiến: Thủ Đức TP-007 S/M/L = 0 (hết Đào ngâm) + nước suối = 0;
