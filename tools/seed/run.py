@@ -54,12 +54,13 @@ STEPS = (
     "s25_staff_profile",
     "s26_user_permission",
     "s27_test_stock",
+    "s28_gift_rule",  # khuyến mãi tặng hàng mẫu (2026-12-04)
 )
 OPTIONAL = {"s15_demo_customer": "with_demo_customers", "s16_supplier": "with_suppliers"}
 STAGE2 = ("s17_cashier_user", "s18_pos_profile", "s19_mypos_menu")
 # Stage 3 chạy lại s19 (idempotent) để đặt cờ "Gửi pha chế" cùng đợt.
 STAGE3 = ("s19_mypos_menu", "s20_buzzer", "s21_option_group", "s22_pricing_rule", "s23_product_bundle", "s24_staff_user",
-          "s25_staff_profile", "s26_user_permission", "s27_test_stock")
+          "s25_staff_profile", "s26_user_permission", "s27_test_stock", "s28_gift_rule")
 
 
 def _truthy(v):

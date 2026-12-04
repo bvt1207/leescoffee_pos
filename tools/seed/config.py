@@ -116,6 +116,13 @@ PRICING_RULES = (
      "discount_percentage": 0, "discount_amount": 5000, "min_qty": 0},
 )
 
+# s28: khuyến mãi TẶNG HÀNG (Pricing Rule "Product", same_item = 1) để test dòng hàng tặng trên /pos (2026-12-04).
+# Món thường + món có size (đặt trên template -> mua size nào tặng đúng size đó). Không trùng món của PRICING_RULES.
+GIFT_RULES = (
+    {"title": "Mua 2 Nước suối tặng 1", "item_code": "TP-002", "min_qty": 2, "free_qty": 1},
+    {"title": "Mua 2 Trà sữa trân châu tặng 1 (cùng size)", "item_code": "TP-010", "min_qty": 2, "free_qty": 1},
+)
+
 # s24: nhân viên thử mỗi chi nhánh (Q1: @example.com). Role đúng tên trong app mypos; quản lý kèm role ERPNext (roles.md §1).
 KITCHEN_ROLE = "POS KITCHEN"
 MANAGER_ROLE = "POS MANAGER"

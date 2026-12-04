@@ -167,6 +167,7 @@ Quyết định Van 2026-11-29 (Q1-Q6). Stage 3 chạy lại s19 (cờ "Gửi ph
 | s19_mypos_menu | Cờ "Gửi pha chế": TP-001, TP-002 = 0, còn lại = 1; menu có món trùng -> dừng (không tự xóa) | 3 menu |
 | s20_buzzer | Thẻ bàn `NH1..NH6`, `LL1..LL6`, `TD1..TD6` (tên thẻ duy nhất toàn site), gắn Branch | 18 |
 | s21_option_group | "Mức đường" (0/30/50/70/100%, mặc định 100%), "Mức đá" (0/50/70/100%): Đồ uống trừ TP-002; "Topping" (Trân châu +10.000, Thạch +5.000, Kem cheese +15.000): Trà + Trà sữa | 3 |
+| s28_gift_rule | Pricing Rule tặng hàng (Product, same_item): "Mua 2 Nước suối tặng 1" (TP-002), "Mua 2 Trà sữa trân châu tặng 1 (cùng size)" (TP-010, áp mọi size, tặng đúng size đã mua). Chạy riêng: `--stage 3 --only s28_gift_rule` | 2 |
 | s22_pricing_rule | Pricing Rule theo món: "Latte từ 2 ly giảm 10%" (TP-006, ≥ 2), "Croissant giảm 5.000" (TP-001). Luật giảm % toàn hóa đơn: **tồn đọng** (chưa kiểm với mypos) | 2 |
 | s23_product_bundle | `clean/product_bundle.csv`: kiểm món cha không tồn / nguyên liệu có, đang bật / UOM = stock_uom / định mức > 0 trước khi ghi | 24 (174 dòng) |
 | s24_staff_user | `pha-che.{nh,ll,td}@example.com` (POS KITCHEN), `quan-ly.{nh,ll,td}@example.com` (POS MANAGER + Sales User, Sales Manager, Stock User, Auditor) | 6 |
