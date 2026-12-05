@@ -276,6 +276,8 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       `Branch Stock Projected Qty` cho Manager, General Ledger, Gross Profit) giới hạn chi nhánh bằng User Permission (Account / Cost Center /
       Warehouse / POS Profile), quyền mở report bằng Custom Role; Manager chỉ còn POS MANAGER (+ PERMS bù); seed s24 / s26 đã apply; sửa tên hàng tặng.
       **Đã test Pass** (2026-12-04, Van báo Pass, 34 selfcheck; `c0973e1`, `0de2cc0`, `dc7ade3`, `f9bfb52`). Rule: `mypos/docs/rules/reports.md`
+      Bổ sung sau tag v0.4.0 (vẫn số 0.4.0): POS Shift Report Group By + ô Cashier theo chi nhánh (`get_cashiers`), POS MANAGER chỉ Select trên User,
+      sửa setup quyền (dòng mới không tự bật Read, `PERMS_REVOKE`). **Đã test Pass** (2026-12-05, Van báo Pass; `e238474`, `4ddd0e6`, `7d5d145`).
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
