@@ -290,6 +290,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       số đếm theo poll), trả xong tự chuyển tab + phiếu trả bắt buộc in như hóa đơn (cờ `custom_receipt_printed`, không chặn đóng ca), deep link `?ret=`,
       giao diện gọn (không nhãn in). **Đã test Pass** (2026-12-05, Van báo Pass; `ca5d647`, `8181b54`, `8728c1a`, `f194f8f`).
       Ranh giới phát hành 0.4.0 = `cd20895` (commit cuối chưa có code trả đơn).
+      Bổ sung sau tag v0.5.0 (vẫn ghi 0.5.0, tag không đổi): POS MANAGER mua hàng (PO có Cancel / Amend; PR / PI / Payment Entry), hook đầu phiếu
+      theo chi nhánh, Loyalty Point Entry lọc theo POS Profile, card Purchasing + Purchase Order Analysis, POS Shift Report dòng Total + giờ làm
+      (Hours / Check) + ô Cashier không Link User. **Đã test Pass** (2026-12-05, Van báo Pass, 37 selfcheck; `fc50704`, `990267d`, `8637c8a`).
+      Rule: `mypos/docs/rules/roles.md` §10, `reports.md` §5, §7, §8. Tồn đọng: giờ làm pha chế (đề xuất ở `reports.md` §8).
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
