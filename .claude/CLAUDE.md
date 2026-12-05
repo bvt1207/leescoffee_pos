@@ -286,6 +286,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       khóa dòng + request_id, chặn chứng từ trả ngoài MYPOS (guard validate), POS Shift Report cột Returns. **Đã test Pass** (2026-12-05, Van báo Pass,
       36 selfcheck; `2667d19`, `1c6d353`, `c3d90e2`, `736abdd`). Rule: `mypos/docs/rules/returns.md`. Tồn đọng: đường vòng Sales Invoice trả thẳng
       (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn.
+      Bổ sung (vẫn 0.5.0): POS CASHIER được trả đơn (server kiểm role + chi nhánh + ca); tab **"Đã trả"** = danh sách chứng từ trả (ca hiện tại + Lịch sử,
+      số đếm theo poll), trả xong tự chuyển tab + phiếu trả bắt buộc in như hóa đơn (cờ `custom_receipt_printed`, không chặn đóng ca), deep link `?ret=`,
+      giao diện gọn (không nhãn in). **Đã test Pass** (2026-12-05, Van báo Pass; `ca5d647`, `8181b54`, `8728c1a`, `f194f8f`).
+      Ranh giới phát hành 0.4.0 = `cd20895` (commit cuối chưa có code trả đơn).
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
