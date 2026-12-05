@@ -6,7 +6,10 @@
 | Branch | thu ngân, pha chế, quản lý | 1 | MYPOS Buzzer, MYPOS Order QR, POS Profile link Branch; không có HRMS nên Branch không ở doctype khác |
 | Warehouse | quản lý | 0, chỉ config.MANAGER_WAREHOUSE_DOCTYPES | Item có bảng kho mặc định -> áp mọi doctype dễ chặn nhầm |
 | Account (6 TK chi nhánh) | quản lý | 0, chỉ GL Entry | report General Ledger lọc theo chi nhánh (mypos 0.4.0) |
-| Cost Center | quản lý | 0, GL Entry + Sales Invoice | General Ledger + Gross Profit lọc theo chi nhánh (mypos 0.4.0) |
+| Cost Center | quản lý | 0, GL Entry + Sales Invoice + PO / PR / PI / Payment Entry / Stock Entry | General Ledger + Gross Profit (0.4.0); mua hàng (0.5.0) |
+| Warehouse (thêm 0.5.0) | quản lý | 0, + Purchase Order / Receipt / Invoice | chứng từ mua của chi nhánh |
+| Account (thêm 0.5.0) | quản lý | 0, Payment Entry: 6 TK chi nhánh + TK phải trả mặc định Company | trả NCC chỉ từ TK chi nhánh |
+| Mode of Payment (0.5.0) | quản lý | 0, Payment Entry / Purchase Invoice / Purchase Order | Cash + QR Bank Transfer của chi nhánh |
 Company: không đặt (site 1 Company). Màn /pos đọc bằng get_all -> không bị User Permission ảnh hưởng; cô lập /pos là nhờ
 Applicable for Users (s25).
 Đã có đúng -> bỏ qua; khác apply_to_all / is_default -> sửa; user có User Permission cùng Allow nhưng KHÁC giá trị
@@ -38,6 +41,16 @@ def wanted_rows(ctx):
         for dt in config.MANAGER_COST_CENTER_DOCTYPES:
             out.append({"user": b["manager"], "allow": "Cost Center", "for_value": b["cost_center"], "applicable_for": dt,
                         "is_default": 0})
+        payable = frappe.get_cached_value("Company", ctx.company, "default_payable_account")
+        if not payable:
+            raise SeedError(f"Company {ctx.company} chưa có Default Payable Account (cần cho User Permission Payment Entry)")
+        for dt in config.MANAGER_PAYMENT_ACCOUNT_DOCTYPES:
+            for acc in b["accounts"] + [payable]:
+                out.append({"user": b["manager"], "allow": "Account", "for_value": acc, "applicable_for": dt, "is_default": 0})
+        for dt in config.MANAGER_MODE_OF_PAYMENT_DOCTYPES:
+            for mode in (b["cash_mode"], b["bank_mode"]):
+                out.append({"user": b["manager"], "allow": "Mode of Payment", "for_value": mode, "applicable_for": dt,
+                            "is_default": 0})
     return out
 
 

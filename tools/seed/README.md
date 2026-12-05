@@ -173,7 +173,7 @@ Quyết định Van 2026-11-29 (Q1-Q6). Stage 3 chạy lại s19 (cờ "Gửi ph
 | s23_product_bundle | `clean/product_bundle.csv`: kiểm món cha không tồn / nguyên liệu có, đang bật / UOM = stock_uom / định mức > 0 trước khi ghi | 24 (174 dòng) |
 | s24_staff_user | `pha-che.{nh,ll,td}@example.com` (POS KITCHEN), `quan-ly.{nh,ll,td}@example.com` (POS MANAGER + Sales User, Sales Manager, Stock User, Auditor) | 6 |
 | s25_staff_profile | Thêm pha chế + quản lý vào Applicable for Users của POS Profile chi nhánh mình (Default) | 3 profile |
-| s26_user_permission | POS Profile + Branch (mọi doctype) cho thu ngân / pha chế / quản lý; Warehouse cho quản lý chỉ ở Stock Entry, Stock Reconciliation, Bin | 27 |
+| s26_user_permission | POS Profile + Branch (mọi doctype) cho thu ngân / pha chế / quản lý; quản lý: Warehouse (Stock Entry, Stock Reconciliation, Bin, Stock Ledger Entry; mypos 0.5.0: + PO / PR / PI), Account 6 TK chi nhánh (GL Entry; 0.5.0: Payment Entry + TK phải trả Company), Cost Center (GL Entry, Sales Invoice; 0.5.0: + PO / PR / PI / Payment Entry / Stock Entry), Mode of Payment Cash + QR chi nhánh (0.5.0: Payment Entry / Purchase Invoice / Purchase Order) | 27 (+ 0.5.0) |
 | s27_test_stock | TỒN TEST: Thủ Đức Đào ngâm = 0, nước suối = 0; Lê Lợi sữa tươi = 250 ml; Nguyễn Huệ Croissant tồn sổ = 12 (2026-11-29, trước đó 2); in bảng sức chứa | 3 chứng từ |
 
 Mật khẩu dev (Q6): chỉ khi thêm `--reset-staff-passwords`, giá trị lấy từ biến môi trường `SEED_STAFF_PASSWORD` của lệnh

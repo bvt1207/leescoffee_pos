@@ -146,11 +146,20 @@ STAFF_PASSWORD_ENV = "SEED_STAFF_PASSWORD"
 # s26: User Permission. Warehouse chỉ cho quản lý, giới hạn doctype (Item có bảng kho mặc định -> không áp mọi doctype).
 # "Stock Ledger Entry" (2026-12-04, mypos 0.4.0): report Stock Ledger chỉ lọc kho theo User Permission Warehouse áp cho Stock Ledger Entry
 # (erpnext stock_ledger.py, get_allowed_docs_for_doctype) -> quản lý chỉ thấy kho chi nhánh mình.
-MANAGER_WAREHOUSE_DOCTYPES = ("Stock Entry", "Stock Reconciliation", "Bin", "Stock Ledger Entry")
+MANAGER_WAREHOUSE_DOCTYPES = ("Stock Entry", "Stock Reconciliation", "Bin", "Stock Ledger Entry",
+                              # mypos 0.5.0 mua hàng (docs/rules/roles.md §10): kho đầu phiếu + dòng hàng của chứng từ mua
+                              "Purchase Order", "Purchase Receipt", "Purchase Invoice")
 # mypos 0.4.0: General Ledger / Gross Profit lọc theo chi nhánh qua User Permission (build_match_conditions):
 # Account (6 tài khoản chi nhánh) -> chỉ GL Entry; Cost Center chi nhánh -> GL Entry + Sales Invoice.
 MANAGER_ACCOUNT_DOCTYPES = ("GL Entry",)
-MANAGER_COST_CENTER_DOCTYPES = ("GL Entry", "Sales Invoice")
+MANAGER_COST_CENTER_DOCTYPES = ("GL Entry", "Sales Invoice",
+                                # mypos 0.5.0: chứng từ mua / thanh toán / kho (hook đầu phiếu bắt buộc Cost Center)
+                                "Purchase Order", "Purchase Receipt", "Purchase Invoice", "Payment Entry", "Stock Entry")
+# mypos 0.5.0: Payment Entry trả NCC — Account = 6 TK chi nhánh + TK phải trả mặc định của Company (dùng chung, đọc lúc chạy).
+# KHÔNG áp Account cho PO / PR / PI (credit_to = Creditors, expense_account có TK dùng chung -> chặn nhầm).
+MANAGER_PAYMENT_ACCOUNT_DOCTYPES = ("Payment Entry",)
+# mypos 0.5.0: Mode of Payment (Cash + QR Bank Transfer của chi nhánh) -> Payment Entry / Purchase Invoice (Is Paid) / Purchase Order (lịch thanh toán).
+MANAGER_MODE_OF_PAYMENT_DOCTYPES = ("Payment Entry", "Purchase Invoice", "Purchase Order")
 
 # s27: TỒN TEST (Q5) — Stock Reconciliation riêng, ghi chú TEST_STOCK_MARKER để dễ tìm / Cancel khi gỡ.
 # (khóa chi nhánh, mã, số lượng mới). Kết quả dự kiến: Thủ Đức TP-007 S/M/L = 0 (hết Đào ngâm) + nước suối = 0;
