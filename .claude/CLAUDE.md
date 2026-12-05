@@ -281,6 +281,11 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       Sửa khuyến mãi giảm trên cả hóa đơn (Pricing Rule Transaction): tính ngay từ xem trước (`apply_transaction_discount`), tách "Giảm hóa đơn" khỏi
       "Đổi điểm", QR SePay theo `rounded_total or grand_total`; seed s29 (3 luật TEST theo Price List chi nhánh, đã apply). **Đã test Pass**
       (2026-12-05, Van báo Pass, 35 selfcheck; `cd20895`, `7852f33`). Rule: `mypos/docs/rules/options.md` §10
+- [x] mypos **0.5.0** — trả đơn ở màn Đơn hàng: POS Invoice trả chuẩn ERPNext (theo dòng, nhiều lần), chỉ trong ca đang mở, hoàn CHỈ tiền mặt,
+      dòng pha chế chỉ khi Chưa làm / Không thực hiện được, hàng tặng / đổi điểm chỉ trả toàn bộ, giảm hóa đơn phân bổ (lần cuối = đã thu − đã hoàn),
+      khóa dòng + request_id, chặn chứng từ trả ngoài MYPOS (guard validate), POS Shift Report cột Returns. **Đã test Pass** (2026-12-05, Van báo Pass,
+      36 selfcheck; `2667d19`, `1c6d353`, `c3d90e2`, `736abdd`). Rule: `mypos/docs/rules/returns.md`. Tồn đọng: đường vòng Sales Invoice trả thẳng
+      (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn.
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
