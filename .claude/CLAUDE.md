@@ -278,6 +278,9 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       **Đã test Pass** (2026-12-04, Van báo Pass, 34 selfcheck; `c0973e1`, `0de2cc0`, `dc7ade3`, `f9bfb52`). Rule: `mypos/docs/rules/reports.md`
       Bổ sung sau tag v0.4.0 (vẫn số 0.4.0): POS Shift Report Group By + ô Cashier theo chi nhánh (`get_cashiers`), POS MANAGER chỉ Select trên User,
       sửa setup quyền (dòng mới không tự bật Read, `PERMS_REVOKE`). **Đã test Pass** (2026-12-05, Van báo Pass; `e238474`, `4ddd0e6`, `7d5d145`).
+      Sửa khuyến mãi giảm trên cả hóa đơn (Pricing Rule Transaction): tính ngay từ xem trước (`apply_transaction_discount`), tách "Giảm hóa đơn" khỏi
+      "Đổi điểm", QR SePay theo `rounded_total or grand_total`; seed s29 (3 luật TEST theo Price List chi nhánh, đã apply). **Đã test Pass**
+      (2026-12-05, Van báo Pass, 35 selfcheck; `cd20895`, `7852f33`). Rule: `mypos/docs/rules/options.md` §10
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
