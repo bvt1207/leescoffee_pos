@@ -294,6 +294,7 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       theo chi nhánh, Loyalty Point Entry lọc theo POS Profile, card Purchasing + Purchase Order Analysis, POS Shift Report dòng Total + giờ làm
       (Hours / Check) + ô Cashier không Link User. **Đã test Pass** (2026-12-05, Van báo Pass, 37 selfcheck; `fc50704`, `990267d`, `8637c8a`).
       Rule: `mypos/docs/rules/roles.md` §10, `reports.md` §5, §7, §8. Tồn đọng: giờ làm pha chế (đề xuất ở `reports.md` §8).
+      Workspace MYPOS Manager thêm Loyalty Program (Manager chỉ xem, quyền S R sẵn có). **Đã test Pass** (2026-12-05, Van báo Pass; `14ab04d`).
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
