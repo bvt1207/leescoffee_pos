@@ -118,6 +118,11 @@ PRICING_RULES = (
 
 # s28: khuyến mãi TẶNG HÀNG (Pricing Rule "Product", same_item = 1) để test dòng hàng tặng trên /pos (2026-12-04).
 # Món thường + món có size (đặt trên template -> mua size nào tặng đúng size đó). Không trùng món của PRICING_RULES.
+# s29: khuyến mãi GIẢM TRÊN CẢ HÓA ĐƠN (Pricing Rule apply_on Transaction) — 1 luật / Price List bán của chi nhánh (2026-12-05).
+# Mỗi khoảng thời gian chỉ nên bật MỘT luật hóa đơn cho một Price List (ERPNext áp lần lượt, luật sau ghi đè; mypos options.md §10).
+TRANSACTION_RULE = {"title": "TEST - Hoa don tu 150.000 giam 5%", "min_amt": 150000, "discount_percentage": 5,
+                    "apply_discount_on": "Grand Total"}
+
 GIFT_RULES = (
     {"title": "Mua 2 Nước suối tặng 1", "item_code": "TP-002", "min_qty": 2, "free_qty": 1},
     {"title": "Mua 2 Trà sữa trân châu tặng 1 (cùng size)", "item_code": "TP-010", "min_qty": 2, "free_qty": 1},
