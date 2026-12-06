@@ -295,6 +295,10 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       (Hours / Check) + ô Cashier không Link User. **Đã test Pass** (2026-12-05, Van báo Pass, 37 selfcheck; `fc50704`, `990267d`, `8637c8a`).
       Rule: `mypos/docs/rules/roles.md` §10, `reports.md` §5, §7, §8. Tồn đọng: giờ làm pha chế (đề xuất ở `reports.md` §8).
       Workspace MYPOS Manager thêm Loyalty Program (Manager chỉ xem, quyền S R sẵn có). **Đã test Pass** (2026-12-05, Van báo Pass; `14ab04d`).
+- [x] mypos (vẫn 0.5.0) — chỉ dùng 3 role POS, không role đính kèm; POS MANAGER tick Allow Modules Stock, Buying, Accounting, MYPOS; MYPOS Menu / Menu Item
+      bỏ quyền role `Manager`, `Sales User` (JSON + `roles.py::PERMS_DROP_ROLES` xóa Custom DocPerm khi migrate); selfcheck `menu_perm_check` (38 test);
+      báo cáo `docs/checklist_phan_quyen_khoa_luan.xlsx` (checklist gồm web đặt món QR, ma trận phân quyền). **Đã test Pass** (2026-12-06, Van báo Pass
+      38/38; `91863fa`). Rule: `mypos/docs/rules/roles.md` §1, §3
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
