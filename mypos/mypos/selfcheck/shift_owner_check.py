@@ -67,7 +67,8 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		ok(case, err is not None and phrase.lower() in str(err).lower(),
 			f"-> {type(err).__name__}: {str(err)[:110]}" if err else "-> KHÔNG bị chặn")
 
-	def open_shift(cashier_key):
+	def open_shift(cashier_key, amounts=None):
+		"""amounts: {mode_of_payment: tiền đầu ca} (thiếu -> 0)."""
 		doc = frappe.get_doc({
 			"doctype": "POS Opening Entry",
 			"pos_profile": made["profile"],
@@ -76,7 +77,7 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 			"period_start_date": now_datetime(),
 			"posting_date": nowdate(),
 			# Bảng "Opening Balance Details" bắt buộc (reqd) trong ERPNext v16.
-			"balance_details": [{"mode_of_payment": m, "opening_amount": 0} for m in balance_modes],
+			"balance_details": [{"mode_of_payment": m, "opening_amount": (amounts or {}).get(m, 0)} for m in balance_modes],
 		})
 		doc.insert(ignore_permissions=True)
 		made["openings"].append(doc.name)
@@ -220,7 +221,27 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		blocked("2b OUT (ngoài Applicable for Users) mở ca mình -> chặn", err, "không thuộc Applicable for Users")
 		_r, err = as_user("K", open_shift, "K")
 		blocked("2c KITCHEN mở ca -> chặn", err, "không có quyền mở/đóng ca")
-		shift_a, err = as_user("A", open_shift, "A")
+
+		# 2026-12-07 (rules/roles.md §2b): mở ca trước, rồi mới tạo đơn — create_draft_order không tự mở ca.
+		line = [{"item_code": item_code, "qty": 1, "options": []}]
+
+		def sell(key):
+			return as_user(key, P.create_draft_order, line, "Take Away", mode_of_payment=mode_of_payment, price_list=price_list)
+
+		def both(case, err, *phrases):
+			text = str(err or "").lower()
+			ok(case, err is not None and all(ph.lower() in text for ph in phrases),
+				f"-> {type(err).__name__}: {str(err)[:160]}" if err else "-> KHÔNG bị chặn")
+
+		_r, err = sell("A")
+		both("2g A tạo đơn khi chưa mở ca -> chặn, hướng dẫn mở ca trên Desk", err, "chưa mở ca", "POS Opening Entry")
+		ok("2h Không tự mở ca: profile chưa có POS Opening Entry nào",
+			frappe.db.count("POS Opening Entry", {"pos_profile": prof.name}) == 0)
+		ok("2i Không có đơn nào được tạo khi chưa mở ca", frappe.db.count("POS Invoice", {"pos_profile": prof.name}) == 0)
+		_r, err = sell("M")
+		both("2j MANAGER chưa có ca của mình -> chặn", err, "chưa mở ca")
+		opening_cash = 500000
+		shift_a, err = as_user("A", open_shift, "A", {balance_modes[0]: opening_cash})
 		ok("2d A mở ca của mình -> OK", err is None and shift_a and shift_a.status == "Open", f"({err})" if err else "")
 		if not shift_a:
 			raise RuntimeError("Không mở được ca A — dừng.")
@@ -230,8 +251,7 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 
 		print("== 3. Bán hàng khi ca đang mở ==")
 		n_open = frappe.db.count("POS Opening Entry", {"pos_profile": prof.name})
-		line = [{"item_code": item_code, "qty": 1, "options": []}]
-		res, err = as_user("A", P.create_draft_order, line, "Take Away", mode_of_payment=mode_of_payment, price_list=price_list)
+		res, err = sell("A")
 		ok("3a create_draft_order dưới A -> OK", err is None and res, f"({type(err).__name__}: {str(err)[:100]})" if err else "")
 		if res:
 			made["invoices"].append(res["invoice_name"])
@@ -245,8 +265,33 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		if res2:
 			made["invoices"].append(res2["invoice_name"])
 		ok("3c Không tạo thêm ca mới", frappe.db.count("POS Opening Entry", {"pos_profile": prof.name}) == n_open)
-		_r, err = as_user("B", P.create_draft_order, line, "Take Away", mode_of_payment=mode_of_payment, price_list=price_list)
-		blocked("3d B tạo đơn khi ca A mở -> báo rõ lý do", err, "chưa đóng")
+		_r, err = sell("B")
+		both("3d B tạo đơn khi ca A mở -> chặn, nêu ca của A", err, "chỉ tạo được trong ca của chính bạn", "zztest a")
+		_r, err = sell("M")
+		both("3f MANAGER tạo đơn trong ca của A -> chặn (không bán trong ca thu ngân)", err,
+			"chỉ tạo được trong ca của chính bạn", "zztest a")
+		rows = frappe.get_doc("POS Opening Entry", shift_a.name).get("balance_details") or []
+		got = {r.mode_of_payment: r.opening_amount for r in rows}
+		want = {m: (opening_cash if i == 0 else 0) for i, m in enumerate(balance_modes)}
+		ok("3g balance_details của ca A giữ đúng tiền đầu ca đã nhập (code không ghi đè)", got == want, f"({got} / mong đợi {want})")
+
+		# Đổi Mode of Payment của profile SAU khi mở ca (chỉ giữ mode tiền mặt) -> vẫn tạo đơn trong ca A, không sinh ca mới.
+		old_payments = [{"mode_of_payment": p.mode_of_payment, "default": p.default} for p in prof.get("payments") or []]
+		prof.reload()
+		prof.set("payments", [{"mode_of_payment": mode_of_payment, "default": 1}])
+		prof.flags.mypos_allow_shared_branch = True
+		prof.save(ignore_permissions=True)
+		res3, err = sell("A")
+		ok("3h Đổi Mode of Payment sau khi mở ca -> A vẫn tạo đơn được",
+			err is None and res3, f"({type(err).__name__}: {str(err)[:100]})" if err else "")
+		if res3:
+			made["invoices"].append(res3["invoice_name"])
+		ok("3i Sau khi đổi Mode of Payment: không sinh ca mới",
+			frappe.db.count("POS Opening Entry", {"pos_profile": prof.name}) == n_open)
+		prof.reload()
+		prof.set("payments", old_payments)
+		prof.flags.mypos_allow_shared_branch = True
+		prof.save(ignore_permissions=True)
 		# Từ 2026-11-20 (rules/roles.md §2c): còn đơn nháp -> chặn đóng ca. Hủy 2 đơn thử (Cancelled + lý do) trước mục 4.
 		for inv_name in list(made["invoices"]):
 			if frappe.db.get_value("POS Invoice", inv_name, "docstatus") == 0:
@@ -263,6 +308,10 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 			ok("4c Comment 'Đóng ca thay' trên phiếu đóng ca + ca", any("Đóng ca thay" in c for c in comments("POS Closing Entry", closing.name))
 				and any("Đóng ca thay" in c for c in comments("POS Opening Entry", shift_a.name)))
 			ok("4d Cashier phiếu đóng ca vẫn là A", closing.user == users["A"])
+			_r, err = sell("A")
+			both("4e Ca A đã đóng -> A tạo đơn bị chặn (không tự mở ca mới)", err, "chưa mở ca")
+			ok("4f Không sinh ca mới sau khi ca A đóng",
+				frappe.db.count("POS Opening Entry", {"pos_profile": prof.name, "status": "Open", "docstatus": 1}) == 0)
 
 		print("== 5. MANAGER mở thay ==")
 		_r, err = as_user("M", open_shift, "OUT")
@@ -271,6 +320,13 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		ok("5b MANAGER mở thay cho B -> OK", err is None and shift_b, f"({type(err).__name__}: {str(err)[:100]})" if err else "")
 		if shift_b:
 			ok("5c Comment 'Mở ca thay' trên ca B", any("Mở ca thay" in c for c in comments("POS Opening Entry", shift_b.name)))
+			res5, err = sell("B")
+			ok("5d Ca MANAGER mở thay là ca của B -> B tạo đơn được", err is None and res5,
+				f"({type(err).__name__}: {str(err)[:100]})" if err else "")
+			if res5:
+				made["invoices"].append(res5["invoice_name"])
+			_r, err = sell("A")
+			both("5e A tạo đơn khi ca B đang mở -> chặn, nêu ca của B", err, "chỉ tạo được trong ca của chính bạn", "zztest b")
 			_r, err = as_user("A", close_shift, shift_b.name)
 			blocked("6a A đóng ca của B -> chặn", err, "chỉ được đóng ca của chính mình")
 			_r, err = as_user("K", close_shift, shift_b.name)

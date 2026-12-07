@@ -10,12 +10,17 @@
   Accounting, MYPOS (`docs/rules/roles.md` §1, `docs/install.md`).
 - MYPOS Menu / MYPOS Menu Item: bỏ quyền role `Manager`, `Sales User` khỏi DocPerm (JSON); `mypos/setup/roles.py::PERMS_DROP_ROLES` xóa 2 dòng Custom
   DocPerm tương ứng trên site cũ khi migrate (idempotent).
+- **Mở ca trước, rồi mới tạo đơn** (thay đổi hành vi): `create_draft_order` không tự mở POS Opening Entry nữa (bỏ `_ensure_opening_entry`, thêm
+  `_require_open_shift`). Chưa có ca của chính user trên POS Profile → lỗi "Chưa mở ca …" kèm hướng dẫn mở ca trên Desk; profile đang có ca của người
+  khác → lỗi nêu tên + mã ca. Thu ngân nhập tiền đầu ca theo Mode of Payment khi mở ca (`docs/rules/roles.md` §2b).
 
 ### Added
 - Selfcheck chỉ đọc `menu_perm_check` → 38 test.
 
 ### Upgrade
 - `bench --site <site> migrate` → `bench --site <site> clear-cache` → khởi động lại bench (roles.py đổi).
+- Mở ca trước khi bán: `npm run build` (trong `pos/`) → `bench build --app mypos` → khởi động lại bench. Không cần migrate. Sau nâng cấp, mỗi
+  thu ngân / quản lý phải tự mở ca (POS Opening Entry) trước khi tạo đơn ở `/pos`.
 
 ## [0.5.0] — 2026-12-05
 

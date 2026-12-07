@@ -27,7 +27,7 @@ Nguyên tắc không được vi phạm:
 
 - Chạy trên frappe / erpnext **16.61.0** (yêu cầu `>=16.50, <17`, không cần HRMS). Bộ selfcheck **36 test PASS** (bản 0.5.0, Van báo Pass 2026-12-05; 34 bản 0.4.0 ngày 2026-12-04; 31/31 bản 0.3.0 ngày 2026-11-29; bản 0.3.1 Van báo Pass 2026-11-30; trước 25/25, 23/23, 22/22) trên site mới
   (`mypos.selfcheck.check_everything.check_everything`), gồm 16 test ghi dữ liệu chạy trên "quán thử" `ZZTEST-*` tự dựng / tự dọn.
-- Sửa cho ERPNext 16.61: tự mở ca điền `balance_details` (`docs/rules/roles.md` §2b); giữ CTKM theo tổng qty mỗi mã khi lưu đơn bằng hook
+- Sửa cho ERPNext 16.61: giữ CTKM theo tổng qty mỗi mã khi lưu đơn bằng hook
   `validate` của POS Invoice (`docs/rules/options.md` §7).
 - 2026-11-28: Mode of Payment CHỈ lấy từ bảng Payments của POS Profile (Default trước, rồi thứ tự dòng; tiền mặt = mode Cash,
   QR / webhook / `/order` = mode Bank của profile; thiếu -> lỗi rõ); `get_menu_items` mặc định theo Price List bán của profile
@@ -60,6 +60,10 @@ Nguyên tắc không được vi phạm:
 - 2026-12-06 (vẫn 0.5.0): chỉ dùng 3 role POS, không role đính kèm; POS MANAGER tick Allow Modules Stock, Buying, Accounting, MYPOS (`docs/rules/roles.md` §1).
   MYPOS Menu / Menu Item bỏ quyền role `Manager`, `Sales User` (JSON + `PERMS_DROP_ROLES` xóa dòng Custom DocPerm khi migrate); `menu_perm_check` → 38 test.
   Nâng cấp: migrate + clear-cache. Van báo Pass 38/38 (2026-12-06).
+- 2026-12-07 (vẫn 0.5.0, Van báo Pass): **mở ca trước, rồi mới tạo đơn** — `create_draft_order` không tự mở ca nữa (`pos_api._require_open_shift`,
+  chỉ đọc); thu ngân mở ca trên Desk, nhập tiền đầu ca theo Mode of Payment; ca theo user (quản lý không bán trong ca thu ngân). Ca mở từ ngày
+  trước: app không ràng buộc thêm, ERPNext 16.61 tự chặn ("Outdated"). Form mở / đóng ca trong `/pos`: tồn đọng (`docs/rules/roles.md` §2b).
+  Selfcheck vẫn 38 test (thêm mục trong `shift_owner_check`, `payment_mode_check`). Nâng cấp: `npm run build` + `bench build --app mypos` + restart.
 - Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5); MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);
   sửa dòng rồi Submit thẳng trên Desk (không Save) có thể bị ERPNext tính CTKM theo dòng (`docs/rules/options.md` §7).
 

@@ -386,67 +386,47 @@ def _resolve_customer(profile, customer=None):
 	return customer
 
 
-def _ensure_opening_entry(profile):
-	"""Đảm bảo có POS Opening Entry 'Open' để tạo được POS Invoice.
+SHIFT_NOT_OPEN_MSG = (
+	"Chưa mở ca cho POS Profile {0}. Vui lòng mở ca trên Desk (POS Opening Entry → New: chọn POS Profile, "
+	"nhập tiền đầu ca theo từng Mode of Payment, Submit) rồi tạo đơn lại."
+)
+SHIFT_OTHER_USER_MSG = (
+	"Ca hiện tại tại {0} là của {1} ({2}) và chưa đóng. Đơn chỉ tạo được trong ca của chính bạn: "
+	"nhờ {1} đóng ca, rồi mở ca của bạn trên Desk (POS Opening Entry)."
+)
 
-	ERPNext bắt buộc điều này khi tạo POS Invoice
-	(validate_pos_opening_entry trong erpnext/accounts/doctype/sales_invoice).
 
-	Ưu tiên dùng lại phiên POS đang mở của user hiện tại (docstatus=1,
-	status=Open); không lọc theo ngày — cho phép tái dùng phiên mở của
-	người dùng (VD: mở app trên một máy tính ngày trước) mà không bị
-	ERPNext phát hiện là "phiên đã cũ" (Outdated). Nếu chưa có phiên mở
-	của user, tạo phiên mới.
+def _require_open_shift(profile):
+	"""Bắt buộc user hiện tại có ca POS đang mở (POS Opening Entry Open, đã submit) trên POS Profile. Chỉ đọc.
+
+	2026-12-07 (docs/rules/roles.md §2b): KHÔNG tự mở ca nữa — luồng chuẩn là mở ca (thu ngân nhập tiền đầu ca theo
+	Mode of Payment trên Desk) rồi mới tạo đơn. Ca theo USER: ERPNext gom đơn khi đóng ca theo owner == closing.user,
+	nên quản lý cũng không tạo đơn trong ca của thu ngân. Ca mở từ ngày trước: app không thêm ràng buộc (chưa chốt);
+	ERPNext 16.61 tự chặn ở POS Invoice.validate ("Outdated POS Opening Entry", sales_invoice.validate_pos_opening_entry).
 	"""
-	existing = frappe.get_all(
+	user = frappe.session.user
+	own = frappe.get_all(
 		"POS Opening Entry",
-		filters={
-			"pos_profile": profile.name,
-			"user": frappe.session.user,
-			"status": "Open",
-			"docstatus": 1,
-		},
-		fields=["name", "period_start_date"],
+		filters={"pos_profile": profile.name, "user": user, "status": "Open", "docstatus": 1},
+		fields=["name"],
 		order_by="period_start_date desc",
 		limit=1,
 	)
+	if own:
+		return own[0].name
 
-	if existing:
-		return existing[0].name
-
-	try:
-		opening = frappe.get_doc(
-			{
-				"doctype": "POS Opening Entry",
-				"period_start_date": now_datetime(),
-				"posting_date": nowdate(),
-				"user": frappe.session.user,
-				"pos_profile": profile.name,
-				"company": profile.company,
-				# ERPNext 16.61: balance_details là trường bắt buộc (thiếu -> MandatoryError). Mỗi Mode of Payment của
-				# POS Profile một dòng, tiền đầu ca 0 (thu ngân chỉnh trên Desk nếu cần đếm tiền đầu ca).
-				"balance_details": [
-					{"mode_of_payment": p.mode_of_payment, "opening_amount": 0}
-					for p in (profile.get("payments") or [])
-					if p.mode_of_payment
-				],
-			}
-		)
-		opening.insert(ignore_permissions=True)
-		opening.submit()
-	except Exception as e:
-		# Giữ lý do gốc (vd. "Ca của … chưa đóng", user không thuộc Applicable for Users — pos_shift_hooks).
-		reason = frappe.utils.strip_html(str(e)).strip()
-		frappe.clear_messages()
-		frappe.throw(
-			_(
-				"Không mở được phiên POS cho POS Profile {0}. "
-				"Vui lòng mở phiên POS (POS Opening Entry) trong Desk."
-			).format(profile.name)
-			+ (f" {_('Lý do')}: {reason}" if reason else "")
-		)
-
-	return opening.name
+	other = frappe.get_all(
+		"POS Opening Entry",
+		filters={"pos_profile": profile.name, "status": "Open", "docstatus": 1},
+		fields=["name", "user"],
+		order_by="period_start_date desc",
+		limit=1,
+	)
+	if other:
+		owner = other[0].user
+		label = frappe.db.get_value("User", owner, "full_name") or owner
+		frappe.throw(_(SHIFT_OTHER_USER_MSG).format(profile.name, label, other[0].name), title=_("Ca của người khác"))
+	frappe.throw(_(SHIFT_NOT_OPEN_MSG).format(profile.name), title=_("Chưa mở ca"))
 
 
 def _assign_buzzer(profile, buzzer=None):
@@ -924,11 +904,11 @@ def _create_draft_order_once(
 		frappe.throw(_("Loại đơn không hợp lệ."))
 
 	profile = _get_pos_profile(branch_name)
+	# Mở ca trước, rồi mới tạo đơn (không tự mở ca, 2026-12-07).
+	_require_open_shift(profile)
 	mode = _resolve_mode_of_payment(profile, mode_of_payment)
 	effective_price_list = _require_price_list(price_list)
 	customer = _resolve_customer(profile, customer_name)
-
-	_ensure_opening_entry(profile)
 
 	invoice = _build_invoice(profile, rows, order_type, customer, effective_price_list, mode, order_note)
 	_apply_redemption(invoice, customer, profile.company, redeem_points, get_walk_in_customer(profile))

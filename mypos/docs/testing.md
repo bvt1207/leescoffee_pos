@@ -154,6 +154,10 @@ Lần chạy đó tìm ra 2 lỗi app trên ERPNext 16.61 (đã sửa: tự mở
 khi lưu đơn — `rules/options.md` §7) và cập nhật các test viết trước quy tắc D1 (Pha chế theo POS Profile), chặn đóng ca khi còn
 Draft / đơn chưa pha chế, 1 profile đang bật / Branch.
 
+**2026-12-07 — mở ca trước, rồi mới tạo đơn** (`rules/roles.md` §2b): `create_draft_order` không tự mở ca nữa. Test nào gọi
+`create_draft_order` dưới user nào thì user đó phải có ca Open trên đúng POS Profile trước (`test_shop(open_shift=True)` mở ca cho
+Administrator; test dùng user tạm tự mở ca cho user đó). Ca mở phải cùng ngày (ERPNext 16.61 chặn ca "Outdated").
+
 ## 6. Lỗi thường gặp
 
 | Hiện tượng | Xử lý |

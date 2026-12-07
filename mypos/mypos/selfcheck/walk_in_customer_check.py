@@ -6,7 +6,8 @@ def check_walk_in_customer(pos_profile=None, item_code=None, mode_of_payment=Non
 
 	KHÔNG đụng ca / đơn / khách thật: chép POS Profile thành 3 profile "ZZTEST WalkIn ..." (P1: khách vãng lai 1, user A;
 	P2: khách vãng lai 2, user B; P0: chưa cấu hình, user C), user tạm A, B, C (POS CASHIER), K (POS KITCHEN),
-	Customer tạm "ZZTEST WI <tag> ...". Ca do create_draft_order tự mở. Không đóng ca (đóng ca + gộp đơn: kiểm tay).
+	Customer tạm "ZZTEST WI <tag> ...". Mỗi user tự mở ca của mình trên profile của mình trước khi bán (create_draft_order
+	không tự mở ca từ 2026-12-07). Không đóng ca (đóng ca + gộp đơn: kiểm tay).
 	Cuối hàm dọn mọi dữ liệu thử: commit trước mỗi lần xóa, thử lại 3 lần khi QueryDeadlockError, Contact trước User;
 	lỗi dọn chỉ in WARN + lệnh xóa tay; dòng KẾT QUẢ luôn được in.
 	Sau khi PASS: chạy lại check_table_card(...), run_order_qr_selftest(), run_order_history_selftest() (luồng QR không đổi).
@@ -220,6 +221,23 @@ def check_walk_in_customer(pos_profile=None, item_code=None, mode_of_payment=Non
 		p1 = make_profile(("A", "K"), w1)
 		p2 = make_profile(("B",), w2)
 		p0 = make_profile(("C",), None)
+		frappe.db.commit()
+
+		# 2026-12-07 (docs/rules/roles.md §2b): create_draft_order không tự mở ca -> mỗi user tự mở ca của mình trước khi bán.
+		modes = [p.mode_of_payment for p in (src.get("payments") or []) if p.mode_of_payment] or [mode_of_payment]
+
+		def open_shift(profile, key):
+			doc = frappe.get_doc({"doctype": "POS Opening Entry", "pos_profile": profile, "company": src.company,
+				"user": users[key], "period_start_date": frappe.utils.now_datetime(), "posting_date": frappe.utils.nowdate(),
+				"balance_details": [{"mode_of_payment": m, "opening_amount": 0} for m in modes]})
+			doc.insert(ignore_permissions=True)
+			doc.submit()
+			return doc.name
+
+		for prof_name, key in ((p1, "A"), (p2, "B"), (p0, "C")):
+			_s, err = as_user(key, open_shift, prof_name, key)
+			if err:
+				raise err
 		frappe.db.commit()
 		print(f"INFO P1 {p1} ({w1}) / P2 {p2} ({w2}) / P0 {p0} (chưa cấu hình); khách thật {real}")
 

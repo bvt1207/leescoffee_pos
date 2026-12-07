@@ -100,14 +100,32 @@ Nguồn sự thật là `PERMS` trong patch; sửa bảng này thì sửa cả p
   - Manager (`_pos_roles` → POS MANAGER / System Manager / Administrator) mở/đóng thay; Cashier vẫn phải thuộc Applicable for Users;
     `on_submit` ghi comment "Mở ca thay / Đóng ca thay … bởi …" (đóng thay: comment cả trên ca).
   - KITCHEN / role khác: chặn.
-- `pos_api._ensure_opening_entry` (tự mở ca khi tạo đơn) đi qua cùng hook; lỗi giờ nối thêm lý do gốc. Từ 2026-11-27 điền
-  `balance_details` = mỗi Mode of Payment của POS Profile, tiền đầu ca 0 (ERPNext 16.61 bắt buộc; thiếu -> /pos không tự mở ca được). ĐÃ TEST PASS (`bfd75fb`, `walk_in_customer_check`). QR không tạo ca
-  (`_as_user(shift.user)` → thấy ca sẵn có).
+- **Mở ca trước, rồi mới tạo đơn (2026-12-07, ĐÃ TEST PASS trên bench DEV — Van báo Pass `check_everything`)** — thay `_ensure_opening_entry` (tự mở ca khi tạo đơn, tự điền `balance_details` tiền
+  đầu ca 0) bằng `pos_api._require_open_shift(profile)`, gọi đầu `_create_draft_order_once` ngay sau khi xác định POS Profile. Chỉ đọc, không tạo ca:
+  - Ca theo **user**: cần POS Opening Entry `Open`, docstatus 1, cùng POS Profile, `user` = người tạo đơn (ERPNext gom đơn khi đóng ca theo
+    `owner == closing.user`). Quản lý / System Manager / Administrator cũng phải có ca của chính mình; không bán trong ca của thu ngân.
+  - Không có ca → `SHIFT_NOT_OPEN_MSG` ("Chưa mở ca cho POS Profile … mở ca trên Desk (POS Opening Entry → New …)"). Profile đang có ca của
+    người khác → `SHIFT_OTHER_USER_MSG` (nêu tên + mã ca, nhờ người đó đóng ca). KITCHEN vẫn bị chặn trước đó bởi `_require_sale_role`.
+  - Mở ca trên Desk: thu ngân nhập tiền đầu ca theo từng Mode of Payment (`balance_details`, ERPNext 16.61 bắt buộc). Code không tự điền nữa.
+  - `preview_pricing` không kiểm ca. QR không tạo ca (`customer_order_api._open_shift` + `_as_user(shift.user)` → dùng ca sẵn có), không đổi.
+  - Không có patch / migration (không đổi DocType / field). Ca đang Open do code cũ tự mở vẫn dùng được.
+  - Đóng ca (đã đọc mã ERPNext 16.61.0 trên bench): form Desk POS Closing Entry (`pos_closing_entry.js::set_opening_amounts`, khi chọn
+    POS Opening Entry) lấy `balance_details` của ca làm `opening_amount` và `expected_amount` ban đầu, rồi cộng tiền thu theo mode
+    (`refresh_payments`) → **tiền dự kiến = tiền đầu ca + tiền thu**. Hàm server `make_closing_entry_from_opening` (dùng ở selfcheck) đặt
+    `opening_amount = 0`, không lấy tiền đầu ca. Gom đơn khi đóng ca không đổi.
+  - **Chưa chốt — ca mở từ ngày trước:** app không thêm ràng buộc. Nhưng ERPNext 16.61 tự chặn mọi lần lưu POS Invoice khi ca Open có
+    `period_start_date` khác ngày hôm nay (`sales_invoice.validate_pos_opening_entry`, lỗi tiếng Anh "Outdated POS Opening Entry"), nên thực tế
+    phải đóng ca cũ và mở ca mới. Chưa có thông báo tiếng Việt cho trường hợp này.
+  - Tồn đọng / mở rộng: **form mở / đóng ca ngay trong máy POS** (`/pos`) — việc riêng, chưa làm (hiện mở / đóng ca trên Desk).
+  - Kiểm tra: `shift_owner_check` 2g–2j (chưa mở ca), 3d / 3f (ca của người khác, cả quản lý), 3g (tiền đầu ca giữ nguyên),
+    3h–3i (đổi Mode of Payment sau khi mở ca), 4e–4f (ca đã đóng), 5d–5e (ca mở thay); `payment_mode_check` M0 + M7 (nhiều chi nhánh);
+    `walk_in_customer_check` (mỗi user tạm tự mở ca trước khi bán).
 - Form Desk: `public/js/pos_opening_entry.js` (`doctype_js`): Cashier tự điền = người đăng nhập, khóa với người không phải quản lý.
 - **Only If Creator** (`if_owner`) cho CASHIER trên 2 DocType (`mypos/setup/roles.py`):
   Cashier chỉ thấy ca / phiếu đóng ca do mình tạo. Ca MANAGER mở thay → Cashier không thấy trên Desk → MANAGER đóng thay.
   /pos, QR, `validate_pos_opening_entry` của ERPNext dùng `get_all` → không ảnh hưởng; gộp hóa đơn khi đóng ca không đổi.
-- Rủi ro: POS Profile chưa khai Applicable for Users → không ai mở được ca; MANAGER bán ở /pos phải có trong danh sách để tự mở ca.
+- Rủi ro: POS Profile chưa khai Applicable for Users → không ai mở được ca; MANAGER bán ở /pos phải có trong danh sách và tự mở ca của
+  mình trên Desk; thu ngân quên mở ca đầu ngày → /pos chặn tạo đơn (thông báo hướng dẫn mở ca).
 - Kiểm tra: `mypos/selfcheck/shift_owner_check.py` (`check_shift_owner(...)`, profile + user tạm, rollback).
 
 ### 2c. Đóng ca khi còn Draft, hủy đơn có lý do — ĐÃ TEST PASS trên bench DEV (`c892469`; đổi cách hủy 2026-11-23, `0553fd2`)

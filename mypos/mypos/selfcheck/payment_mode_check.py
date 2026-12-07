@@ -5,7 +5,7 @@ def check_payment_modes():
 
 	Dựng 2 quán thử ZZTEST-* (test_shop.py), mỗi quán: Mode of Payment "<tag> Cash" (Cash) + "<tag> Bank" (Bank) riêng,
 	POS Profile chỉ có 2 mode đó (quán A đặt dòng Bank TRƯỚC dòng Cash nhưng Cash là Default), user tạm
-	zz.test.paymode.<a|b>@example.com (POS CASHIER, Default ở profile quán mình). Kiểm:
+	zz.test.paymode.<a|b>@example.com (POS CASHIER, Default ở profile quán mình), mỗi user tự mở ca ở quán mình (M0). Kiểm:
 	  M1 get_pos_config: chỉ mode của profile, Default đứng đầu, không có mode ngoài profile (vd "Cash" có sẵn của ERPNext).
 	  M2 create_draft_order không truyền mode -> mode Cash của profile (đúng chi nhánh, đúng tài khoản).
 	  M3 truyền mode ngoài profile (mode quán kia / mode "Cash" ERPNext) -> bị chặn.
@@ -13,6 +13,7 @@ def check_payment_modes():
 	  M5 generate_qr -> dòng thanh toán = mode Bank của profile; /order _transfer_mode = mode Bank của profile.
 	  M6 profile không có mode Bank -> lỗi rõ (pos_api) / thông báo chung (/order); không lấy mode Bank ngoài profile.
 	  N1 get_menu_items() không truyền Price List -> chỉ menu theo Price List bán của profile, không trùng món.
+	  M7 A có ca ở quán A, tạo đơn ở chi nhánh B (đang có ca của B) -> chặn, không sinh đơn (2026-12-07, mở ca trước rồi mới bán).
 	  C1 tạo đơn không chọn khách -> khách vãng lai của profile; chọn khách -> đúng khách đã chọn.
 	Dọn: drop 2 quán thử (đơn, ca, profile, mode...), rồi xóa user tạm (Contact trước User); thử lại khi deadlock.
 	"""
@@ -103,7 +104,23 @@ def check_payment_modes():
 			prof.save(ignore_permissions=True)
 		frappe.db.commit()
 
-		line = lambda shop: [{"item_code": shop["item"], "qty": 1}]  # noqa: E731
+		# 2026-12-07 (docs/rules/roles.md §2b): create_draft_order không tự mở ca -> thu ngân tạm tự mở ca của mình trước khi bán.
+		def open_shift(shop):
+			doc = frappe.get_doc({"doctype": "POS Opening Entry", "pos_profile": shop["pos_profile"], "company": company,
+				"user": frappe.session.user, "period_start_date": frappe.utils.now_datetime(),
+				"posting_date": frappe.utils.nowdate(),
+				"balance_details": [{"mode_of_payment": m, "opening_amount": 0} for m in (shop["cash"], shop["mop_bank"])]})
+			doc.insert(ignore_permissions=True)
+			doc.submit()
+			return doc.name
+
+		for key, shop in shops.items():
+			_s, err = as_user(key, open_shift, shop)
+			ok(f"M0-{key} thu ngân tạm mở ca của mình (mode Cash + Bank của profile)", err is None,
+				f"-> {type(err).__name__}: {str(err)[:160]}" if err else "")
+		frappe.db.commit()
+
+		line = lambda shop:[{"item_code": shop["item"], "qty": 1}]  # noqa: E731
 
 		# M1 — get_pos_config
 		for key, shop in shops.items():
@@ -137,6 +154,14 @@ def check_payment_modes():
 		_r, err = as_user("A", P.create_draft_order, line(shops["A"]), "Take Away", mode_of_payment=shops["A"]["mop_cash"],
 			price_list=shops["A"]["price_list"])
 		blocked("M3 mode 'Cash' có sẵn ngoài profile bị chặn", err, "không thuộc POS Profile")
+
+		# M7 — nhiều chi nhánh (2026-12-07, rules/roles.md §2b): ca của A ở quán A không cho tạo đơn ở quán B (ca B là của user B).
+		n_b = frappe.db.count("POS Invoice", {"pos_profile": shops["B"]["pos_profile"], "owner": users["A"]})
+		_r, err = as_user("A", P.create_draft_order, line(shops["B"]), "Take Away", branch_name=shops["B"]["branch"],
+			price_list=shops["B"]["price_list"])
+		blocked("M7 A (ca ở quán A) tạo đơn ở chi nhánh B -> chặn, không dùng ca quán khác", err, "chỉ tạo được trong ca của chính bạn")
+		ok("M7 không có đơn nào của A ở quán B",
+			frappe.db.count("POS Invoice", {"pos_profile": shops["B"]["pos_profile"], "owner": users["A"]}) == n_b)
 
 		# M4 — pay_cash sửa mode của đơn cũ mang mode ngoài profile
 		inv = drafts["A"]

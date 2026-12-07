@@ -440,7 +440,7 @@ export default function Orders() {
 				<div className="pos-orders-shift">
 					{shiftInfo.shift
 						? `Ca mở lúc ${formatOrderTime(shiftInfo.shift.period_start_date, tz)}`
-						: "Chưa mở ca bán hàng. Ca sẽ mở khi tạo đơn đầu tiên."}
+						: "Chưa mở ca bán hàng. Mở ca trên Desk (POS Opening Entry, nhập tiền đầu ca) trước khi tạo đơn."}
 				</div>
 			) : null}
 
