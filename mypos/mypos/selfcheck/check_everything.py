@@ -72,6 +72,8 @@ def check_everything(include_write=True, only=None):
 		("return_order_check", "check_return_order"),
 		# mypos 0.5.0: quyền mua hàng của POS MANAGER, giới hạn chi nhánh, Loyalty Point Entry, card Purchasing (docs/rules/roles.md §10)
 		("purchase_access_check", "check_purchase_access"),
+		# 2026-12-07: vòng đời đơn theo vai trò — pha chế, sửa tay, hủy nháp / đã thanh toán, trả hàng, chi nhánh (docs/rules/roles.md §2f)
+		("invoice_lifecycle_check", "check_invoice_lifecycle"),
 	]
 	FAIL_RE = re.compile(r"^\s*FAIL\b", re.M)
 	PASS_RE = re.compile(r"^\s*(?:PASS\b|OK\s)", re.M)

@@ -2,17 +2,25 @@
 // - Đơn nháp: nút "Hủy đơn" -> pos_api.cancel_draft_order (cùng API màn Orders; đơn chuyển Cancelled + lý do).
 // - Đơn đã thu tiền đang Chưa làm / Đã làm: nút "Xử lý đơn" -> pos_api.resolve_open_order (lý do bắt buộc).
 // Chốt chặn thật ở server; nút chỉ là giao diện.
+// - Đơn đã thanh toán (2026-12-07): nút "Hủy đơn đã thanh toán" -> pos_api.cancel_paid_order (POS MANAGER: bếp Chưa làm + ca đang mở;
+//   Administrator / System Manager: bỏ qua điều kiện, vẫn bắt buộc lý do). Nút "Cancel" chuẩn bị chặn ở server (before_cancel).
 (() => {
 	const MANAGER_ROLES = ["POS MANAGER", "System Manager", "Administrator"];
+	const SUPER_ROLES = ["System Manager", "Administrator"];
 	const OPEN_STATUSES = ["", "Chưa làm", "Đã làm"];
-	const OUTCOMES = ["Đã hoàn thành", "Không thực hiện được", "Khách không nhận"];
-	const CANCEL_REASONS = ["Khách đổi ý", "Đặt nhầm", "Khách không lấy", "Khác"];
+	// Kết quả được chọn theo trạng thái hiện tại — khớp order_rules.RESOLVE_TRANSITIONS (server kiểm lại).
+	const OUTCOMES_BY_STATUS = {
+		"": ["Không thực hiện được"],
+		"Chưa làm": ["Không thực hiện được"],
+		"Đã làm": ["Đã hoàn thành", "Không thực hiện được", "Khách không nhận"],
+	};
+	// Khớp order_cancel.MANUAL_REASONS (dùng chung hủy nháp + hủy đơn đã thanh toán). "Khác" bắt buộc ghi chú.
+	const CANCEL_REASONS = ["Khách đổi ý", "Đặt nhầm", "Khách không lấy", "Nhập sai đơn đã thanh toán", "Khác"];
+	const SOLD_STATUSES = ["Paid", "Credit Note Issued"];
 	const API = "mypos.mypos.api.pos_api.";
 
-	function cancelDraft(frm) {
-		const doc = frm.doc;
-		const waiting = doc.payment_status === "Đang chờ";
-		const fields = [
+	function reasonFields() {
+		return [
 			{ fieldname: "reason", fieldtype: "Select", label: __("Lý do hủy"), options: CANCEL_REASONS.join("\n"), reqd: 1 },
 			{
 				fieldname: "note",
@@ -22,6 +30,39 @@
 				description: __("Bắt buộc khi chọn \"Khác\"."),
 			},
 		];
+	}
+
+	function cancelPaid(frm) {
+		const doc = frm.doc;
+		const dialog = new frappe.ui.Dialog({
+			title: __("Hủy đơn đã thanh toán {0}", [doc.name]),
+			fields: reasonFields(),
+			primary_action_label: __("Hủy đơn"),
+			primary_action(values) {
+				if (values.reason === "Khác" && !(values.note || "").trim()) {
+					frappe.msgprint(__("Lý do \"Khác\": nhập ghi chú."));
+					return;
+				}
+				frappe.call({
+					method: API + "cancel_paid_order",
+					args: { invoice_name: doc.name, reason: values.reason, note: (values.note || "").trim() },
+					freeze: true,
+					callback: (r) => {
+						dialog.hide();
+						frappe.msgprint((r.message && r.message.message) || __("Đã hủy đơn {0}.", [doc.name]));
+						frm.reload_doc();
+					},
+				});
+			},
+		});
+		dialog.set_message(__("Đơn đã thu tiền sẽ bị hủy (hoàn tiền cho khách làm ngoài hệ thống). Thao tác được ghi lại."));
+		dialog.show();
+	}
+
+	function cancelDraft(frm) {
+		const doc = frm.doc;
+		const waiting = doc.payment_status === "Đang chờ";
+		const fields = reasonFields();
 		if (waiting) {
 			fields.push({
 				fieldname: "confirm_unpaid",
@@ -66,9 +107,10 @@
 
 	function resolveOrder(frm) {
 		const doc = frm.doc;
+		const outcomes = OUTCOMES_BY_STATUS[doc.custom_kitchen_status || ""] || [];
 		frappe.prompt(
 			[
-				{ fieldname: "outcome", fieldtype: "Select", label: __("Kết cục"), options: OUTCOMES.join("\n"), reqd: 1 },
+				{ fieldname: "outcome", fieldtype: "Select", label: __("Kết cục"), options: outcomes.join("\n"), reqd: 1 },
 				{ fieldname: "reason", fieldtype: "Small Text", label: __("Lý do xử lý pha chế"), reqd: 1 },
 			],
 			(values) => {
@@ -102,8 +144,15 @@
 			if (frm.is_new() || doc.is_return || !frappe.user.has_role(MANAGER_ROLES)) return;
 			if (doc.docstatus === 0) {
 				frm.add_custom_button(__("Hủy đơn"), () => cancelDraft(frm));
-			} else if (doc.docstatus === 1 && OPEN_STATUSES.includes(doc.custom_kitchen_status || "")) {
-				frm.add_custom_button(__("Xử lý đơn"), () => resolveOrder(frm));
+			} else if (doc.docstatus === 1) {
+				if (OPEN_STATUSES.includes(doc.custom_kitchen_status || "")) {
+					frm.add_custom_button(__("Xử lý đơn"), () => resolveOrder(frm));
+				}
+				// POS MANAGER: chỉ khi bếp còn Chưa làm; quản trị: mọi trạng thái (server kiểm lại: ca, đã gộp, đã có chứng từ trả).
+				const todo = ["", "Chưa làm"].includes(doc.custom_kitchen_status || "");
+				if (SOLD_STATUSES.includes(doc.status) && !doc.consolidated_invoice && (todo || frappe.user.has_role(SUPER_ROLES))) {
+					frm.add_custom_button(__("Hủy đơn đã thanh toán"), () => cancelPaid(frm));
+				}
 			}
 		},
 	});

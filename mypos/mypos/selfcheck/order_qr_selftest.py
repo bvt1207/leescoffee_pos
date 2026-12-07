@@ -453,6 +453,7 @@ def run_order_qr_selftest(branch=None):
 				def _drop(name=name):
 					doc = frappe.get_doc("POS Invoice", name)
 					if doc.docstatus == 1:
+						doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 						doc.cancel()
 					frappe.delete_doc("POS Invoice", name, force=True, ignore_permissions=True)
 

@@ -67,7 +67,9 @@ def zz_test_shop(action="create", tag=None, open_shift=True, quiet=False):
 				if cancel and frappe.db.get_value(doctype, name, "docstatus") == 1:
 					if doctype == "POS Invoice" and frappe.db.get_value(doctype, name, "status") == "Consolidated":
 						frappe.db.set_value(doctype, name, "status", "Paid", update_modified=False)
-					frappe.get_doc(doctype, name).cancel()
+					d = frappe.get_doc(doctype, name)
+					d.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
+					d.cancel()
 				frappe.delete_doc(doctype, name, force=1, ignore_permissions=True)
 
 			try:

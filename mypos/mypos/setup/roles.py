@@ -14,7 +14,8 @@ Idempotent, CHỈ THÊM, không bao giờ xóa / tắt (ngoại lệ: PERMS_REVO
   khác không mất quyền).
 - Chưa có dòng (parent, role, permlevel 0) -> add_permission. Khóa này trùng khóa của update_permission_property
   (Frappe v16 không lọc if_owner ở hàm đó).
-- Cờ quyền trong PERMS đang 0 -> bật 1. Cờ khác (admin tự thêm) giữ nguyên; ngoại lệ duy nhất: PERMS_REVOKE (cờ do lỗi cũ của file này bật).
+- Cờ quyền trong PERMS đang 0 -> bật 1. Cờ khác (admin tự thêm) giữ nguyên; ngoại lệ: PERMS_REVOKE (cờ do lỗi cũ bật + cờ đã quyết định
+  thu hẹp 2026-12-07: Create / Submit POS Invoice Merge Log của CASHIER).
 - Dòng mới tạo với đúng quyền đầu tiên của PERMS (không mặc định Read).
 - Dòng Custom DocPerm trùng (parent, role, permlevel) -> chỉ IN ra để xem tay, không xóa.
 - Không đụng DocType ngoài PERMS, không đụng User Permission. Không có gì thiếu -> không ghi DB.
@@ -43,9 +44,19 @@ _SHIFT = ["select", "read", "write", "create", "submit"]
 # Ca MANAGER mở thay thì Cashier không thấy trên Desk -> MANAGER đóng thay. Quy tắc mở/đóng: pos_shift_hooks.py.
 _SHIFT_CASHIER = _SHIFT + ["if_owner"]
 _INVOICE = ["select", "read", "write", "create", "submit"]
-# MANAGER có thêm "report" trên POS Invoice (2026-11-21, ban đầu cho Script Report "MYPOS Review Queue" — đã bỏ 2026-11-23).
-# Giữ cờ: hàm này không tắt cờ đã bật, và cờ vẫn cho MANAGER dùng Report view của POS Invoice. CASHIER không cần.
-_INVOICE_MANAGER = _INVOICE + ["report"]
+# POS Invoice (2026-12-07, docs/rules/roles.md §2f): GIỮ S R W C Sub cho CASHIER / MANAGER — đã thử bỏ trên bench dev, kết quả (lỗi thật):
+# - Submit: đóng ca cần. Khi gộp đơn, ERPNext lưu lại từng POS Invoice dưới chính user đóng ca (pos_invoice_merge_log.update_pos_invoices
+#   doc.save()), Frappe kiểm quyền "submit" ở bước chuyển trạng thái đơn đã submit (document._check_transition_permission("submit")).
+# - Create: trả hàng cần. make_sales_return -> get_mapped_doc kiểm target_doc.check_permission("create") dưới user thu ngân của ca.
+# - Write: đóng ca cần (cùng doc.save() ở trên).
+# Desk vẫn tạo / submit được POS Invoice -> chặn bằng hook: trạng thái pha chế (kitchen_status.guard_manual_edit), hủy (order_cancel.
+# guard_paid_cancel), chứng từ trả (order_return.guard_return). Tồn đọng: API đóng ca / trả hàng chạy quyền cao nếu muốn thu hẹp thêm.
+_POS_INVOICE = _INVOICE
+# MANAGER có thêm "report" trên POS Invoice (2026-11-21; Report view + POS Register).
+_POS_INVOICE_MANAGER = _POS_INVOICE + ["report"]
+# POS Invoice Merge Log (2026-12-07): ERPNext tạo bằng save(ignore_permissions=True) rồi submit() khi đóng ca (cờ bỏ qua quyền còn trên doc)
+# -> CASHIER không cần Create / Submit. Kiểm bằng lần đóng ca thật (invoice_lifecycle_check L13). MANAGER giữ nguyên (ngoài phạm vi quyết định).
+_MERGE_LOG_CASHIER = ["select", "read", "write"]
 _MASTER_RW = ["select", "read", "write", "create"]
 _LOOKUP = ["select", "read"]  # danh mục chỉ để chọn trong ô Link (0.4.0)
 _STOCK_DOC = ["select", "read", "write", "create", "submit"]  # chứng từ kho, không Cancel / Delete (0.4.0)
@@ -65,8 +76,10 @@ PERMS = {
 		"Account": ["read"],
 		"Customer": ["read"],
 		"Item": ["read"],
-		"POS Invoice": _INVOICE,
-		"POS Invoice Merge Log": _INVOICE,
+		"POS Invoice": _POS_INVOICE,
+		"POS Invoice Merge Log": _MERGE_LOG_CASHIER,
+		# Sales Invoice: GIỮ Create / Submit — ERPNext tạo + submit Sales Invoice gộp dưới chính user đóng ca, không bỏ qua quyền
+		# (pos_invoice_merge_log.process_merging_into_sales_invoice). Rủi ro đã biết: thu ngân tạo được Sales Invoice trên Desk.
 		"Sales Invoice": _INVOICE,
 		"Address": ["read"],
 		"Contact": ["read"],
@@ -88,7 +101,7 @@ PERMS = {
 		"MYPOS Buzzer": _MASTER_RW,
 		"Account": _MASTER_RW,
 		"Customer": _MASTER_RW,
-		"POS Invoice": _INVOICE_MANAGER,
+		"POS Invoice": _POS_INVOICE_MANAGER,
 		"POS Invoice Merge Log": _INVOICE,
 		# 0.4.0: + "report" cho report Gross Profit (ref_doctype Sales Invoice); dữ liệu lọc theo chi nhánh bằng User Permission
 		# POS Profile + Cost Center trên Sales Invoice (docs/rules/reports.md).
@@ -163,10 +176,13 @@ PERMS = {
 }
 
 
-# Cờ phải TẮT (ngoại lệ của quy tắc "chỉ thêm"): chỉ những cờ do lỗi cũ của _ensure_doctype bật (add_permission mặc định "read").
+# Cờ phải TẮT (ngoại lệ của quy tắc "chỉ thêm"): cờ do lỗi cũ của _ensure_doctype bật (add_permission mặc định "read"), và cờ quyền rộng
+# hơn quy tắc nghiệp vụ mà chủ dự án đã quyết định thu hẹp (2026-12-07, POS Invoice Merge Log).
 # 0.4.0 bản đầu tạo dòng POS MANAGER / User với Select + Read; thiết kế là CHỈ Select (Read mở chi tiết mọi user — email / SĐT / IP).
 PERMS_REVOKE = {
 	MANAGER: {"User": ["read"]},
+	# 2026-12-07: đóng ca không cần (xem _MERGE_LOG_CASHIER). POS Invoice Create / Submit đã thử bỏ nhưng phải giữ (xem _POS_INVOICE).
+	CASHIER: {"POS Invoice Merge Log": ["create", "submit"]},
 }
 
 # Dòng Custom DocPerm phải XÓA (ngoại lệ thứ hai của quy tắc "chỉ thêm", 2026-12-06): role không thuộc MYPOS từng nằm trong DocPerm

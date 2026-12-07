@@ -64,7 +64,15 @@ Nguyên tắc không được vi phạm:
   chỉ đọc); thu ngân mở ca trên Desk, nhập tiền đầu ca theo Mode of Payment; ca theo user (quản lý không bán trong ca thu ngân). Ca mở từ ngày
   trước: app không ràng buộc thêm, ERPNext 16.61 tự chặn ("Outdated"). Form mở / đóng ca trong `/pos`: tồn đọng (`docs/rules/roles.md` §2b).
   Selfcheck vẫn 38 test (thêm mục trong `shift_owner_check`, `payment_mode_check`). Nâng cấp: `npm run build` + `bench build --app mypos` + restart.
-- Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5); MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);
+- 2026-12-07 (vẫn 0.5.0, selfcheck 39/39 PASS trên bench DEV, chờ Van test tay): **vòng đời đơn theo vai trò** (`docs/rules/roles.md` §2f, quy tắc ở
+  `pos_invoice_hooks/order_rules.py`): trạng thái pha chế chỉ đổi qua API (sửa tay Desk / REST bị chặn, System Manager / Administrator sửa được + Comment);
+  kết thúc đơn dở theo trạng thái (Chưa làm → chỉ Không thực hiện được), thu ngân chỉ đơn ca mình; hủy nháp: người tạo / chủ ca, ca cũ chỉ quản lý;
+  hủy đơn đã thanh toán chỉ qua `cancel_paid_order` (POS MANAGER khi Chưa làm + ca đang mở; quản trị bỏ qua điều kiện; lý do bắt buộc; Cancel chuẩn bị
+  chặn); trả hàng chỉ chủ ca + quản lý; phạm vi chi nhánh cho 7 API; `sepay.generate_qr_for_invoice` bỏ whitelist; bỏ Create / Submit POS Invoice Merge
+  Log của CASHIER (đã kiểm bằng đóng ca thật). `invoice_lifecycle_check` → 39 test. Nâng cấp: migrate + clear-cache + `npm run build` + `bench build --app mypos` + restart.
+- Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5) — rủi ro đã biết:
+  CASHIER phải giữ Create / Submit Sales Invoice và POS Invoice vì ERPNext gộp đơn khi đóng ca + dựng chứng từ trả dưới chính user thu ngân (đã kiểm
+  2026-12-07, `docs/rules/roles.md` §2f); muốn thu hẹp cần API đóng ca / trả hàng chạy quyền cao; hoàn chuyển khoản làm tay (Mode of Payment Bank âm) chưa làm; MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);
   sửa dòng rồi Submit thẳng trên Desk (không Save) có thể bị ERPNext tính CTKM theo dòng (`docs/rules/options.md` §7).
 
 ## Sau mỗi thay đổi

@@ -71,6 +71,7 @@ def check_table_card(pos_profile=None, item_code=None, mode_of_payment=None, pri
 				doc = frappe.get_doc(dt, name)
 				if cancel and doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
+					doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 					doc.cancel()
 				frappe.delete_doc(dt, name, force=1, ignore_permissions=True)
 				frappe.db.commit()
@@ -204,7 +205,8 @@ def check_table_card(pos_profile=None, item_code=None, mode_of_payment=None, pri
 			ctx["profiles"].append(prof.name)
 			return prof.name
 
-		prof1 = make_profile(("A", "M"))
+		# K (pha chế) thuộc profile 1: set_kitchen_status kiểm chi nhánh của đơn (2026-12-07, như màn Pha chế — quy tắc D1).
+		prof1 = make_profile(("A", "M", "K"))
 		prof2 = make_profile(("B",))
 
 		def open_shift():
@@ -276,13 +278,15 @@ def check_table_card(pos_profile=None, item_code=None, mode_of_payment=None, pri
 		ok("5b 'Không thực hiện được' (từ Đã làm) -> thẻ Sẵn sàng + trống, rời hàng chờ",
 			err is None and stored_status(c1) == "Sẵn sàng" and card(c1)["available"] and not in_queue("A", p5), f"({err})")
 		p6 = paid("Dine In", buzzer=c2)
-		_r, err = as_user("M", P.resolve_open_order, p6, "Khách không nhận", "Khách bỏ về")
-		ok("5c 'Khách không nhận' (từ Chưa làm) -> thẻ Sẵn sàng + trống",
+		# 2026-12-07: từ "Chưa làm" chỉ được "Không thực hiện được" (order_rules.RESOLVE_TRANSITIONS).
+		_r, err = as_user("M", P.resolve_open_order, p6, "Không thực hiện được", "Khách bỏ về")
+		ok("5c 'Không thực hiện được' (từ Chưa làm) -> thẻ Sẵn sàng + trống",
 			err is None and stored_status(c2) == "Sẵn sàng" and card(c2)["available"], f"({err})")
 		p5d = paid("Dine In", buzzer=c1)
 		prepared(p5d)
 		inv = frappe.get_doc("POS Invoice", p5d)
 		inv.flags.ignore_permissions = True
+		inv.flags.mypos_cancel_reason = "ZZTEST hủy đơn đã thanh toán (quản trị)"  # 2026-12-07: hủy cần lý do do server đặt
 		inv.cancel()  # Administrator hủy đơn đã submit đang "Đã làm" (hook on_cancel)
 		ok("5d Hủy đơn đã thanh toán đang 'Đã làm' -> thẻ Sẵn sàng (status lưu) + trống",
 			stored_status(c1) == "Sẵn sàng" and card(c1)["available"], f"({card(c1)})")
@@ -296,7 +300,7 @@ def check_table_card(pos_profile=None, item_code=None, mode_of_payment=None, pri
 			d6 = draft("Dine In", buzzer=c2)
 			p6b_err = as_user("A", P.pay_cash, d6)[1]
 			ok("6b Gán + thanh toán với thẻ kẹt -> không lỗi", p6b_err is None, f"({p6b_err})")
-			as_user("M", P.resolve_open_order, d6, "Khách không nhận", "dọn thử")
+			as_user("M", P.resolve_open_order, d6, "Không thực hiện được", "dọn thử")
 		except Exception as e:  # noqa: BLE001
 			ok("6b Gán + thanh toán với thẻ kẹt -> không lỗi", False, repr(e)[:150])
 

@@ -4,6 +4,7 @@ Ai được trả (2026-12-05, đổi trong 0.5.0): POS CASHIER, POS MANAGER, Sy
 pos_api._pos_roles()). POS KITCHEN (không kèm role trên) -> PermissionError.
 Đơn phải thuộc POS Profile của người thao tác (cùng hàm xác định profile với màn Đơn hàng: resolve_pos_profile_name; người không phải quản lý
 phải nằm trong "Applicable for Users" của profile — require_membership). Ca đang mở / lý do / tiền mặt / request_id: order_return + _return_once.
+Từ 2026-12-07: thu ngân chỉ trả đơn của ca mình (chủ ca); quản lý trả mọi đơn trả được của chi nhánh (order_rules.return_actor_block).
 """
 
 import re
@@ -39,6 +40,12 @@ def _load(invoice_name, roles=None):
 	# Thu ngân: bắt buộc thuộc Applicable for Users của POS Profile (không rơi sang "profile đang bật duy nhất").
 	if invoice.pos_profile != resolve_pos_profile_name(require_membership=not roles["manager"]):
 		frappe.throw(_("Không tìm thấy đơn."), frappe.DoesNotExistError)
+	# 2026-12-07: chỉ chủ ca của đơn (ca đang mở) và quản lý; thu ngân khác không trả đơn của ca người khác.
+	from ..doctype.pos_invoice_hooks.order_rules import return_actor_block
+
+	block = return_actor_block(invoice, roles)
+	if block:
+		frappe.throw(block, frappe.PermissionError)
 	return invoice
 
 

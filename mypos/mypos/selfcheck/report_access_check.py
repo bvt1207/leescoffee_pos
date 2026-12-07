@@ -389,6 +389,7 @@ def check_report_access():
 			d = frappe.get_doc(dt, name)
 			if d.docstatus == 1:
 				d.flags.ignore_permissions = True
+				d.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 				d.cancel()
 			for ledger in ("GL Entry", "Payment Ledger Entry", "Stock Ledger Entry"):
 				frappe.db.delete(ledger, {"voucher_type": dt, "voucher_no": name})

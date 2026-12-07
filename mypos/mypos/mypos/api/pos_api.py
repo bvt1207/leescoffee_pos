@@ -117,6 +117,13 @@ def _require_pos_role(roles):
 		)
 
 
+def _rules():
+	"""Quy tắc vòng đời đơn theo vai trò (order_rules.py, 2026-12-07). Import trong hàm: tránh vòng import."""
+	from ..doctype.pos_invoice_hooks import order_rules
+
+	return order_rules
+
+
 def _require_sale_role():
 	"""Chỉ thu ngân / quản lý được tạo đơn, thu tiền, hủy đơn.
 
@@ -1702,7 +1709,11 @@ def get_order_detail(invoice_name):
 
 	from ..doctype.pos_invoice_hooks import order_return as R
 
+	roles = _pos_roles()
+	_require_pos_role(roles)
+	rules = _rules()
 	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	rules.require_scope(invoice, roles)  # chỉ đơn của chi nhánh mình (2026-12-07)
 	sizes = _size_labels([row.item_code for row in invoice.items])
 	returned = R.returned_qty_map([invoice.name]) if not cint(invoice.get("is_return")) else {}
 
@@ -1753,11 +1764,23 @@ def get_order_detail(invoice_name):
 		for r in (R.returns_of(invoice.name) if not cint(invoice.get("is_return")) else [])
 	]
 	can_return, return_block_reason = False, ""
-	roles = _pos_roles()
-	if (roles["manager"] or roles["cashier"]) and invoice.docstatus == 1 and not cint(invoice.get("is_return")):
-		info = R.analyze(invoice)
-		can_return = info["mode"] != R.MODE_BLOCKED
-		return_block_reason = "" if can_return else info["reason"]
+	is_sale = not cint(invoice.get("is_return"))
+	sale_role = roles["manager"] or roles["cashier"]
+	if sale_role and invoice.docstatus == 1 and is_sale:
+		# Ai được trả (2026-12-07): chủ ca + quản lý (order_rules.return_actor_block), rồi điều kiện đơn (analyze).
+		return_block_reason = rules.return_actor_block(invoice, roles) or ""
+		if not return_block_reason:
+			info = R.analyze(invoice)
+			can_return = info["mode"] != R.MODE_BLOCKED
+			return_block_reason = "" if can_return else info["reason"]
+	# Cờ cho giao diện (ẩn / khóa nút; server vẫn kiểm lại): hủy nháp, hủy đơn đã thanh toán, kết thúc đơn dở.
+	cancel_block = ""
+	if invoice.docstatus == 0 and is_sale:
+		cancel_block = (rules.draft_cancel_block(invoice, roles) or "") if sale_role else _("Không có quyền hủy đơn.")
+	paid_cancel_block = rules.paid_cancel_block(invoice) if invoice.docstatus == 1 and is_sale else _("Không áp dụng.")
+	resolve_outcomes = []
+	if sale_role and invoice.docstatus == 1 and is_sale and not rules.resolve_actor_block(invoice, roles):
+		resolve_outcomes = rules.resolve_outcomes(invoice)
 
 	return {
 		"name": invoice.name,
@@ -1779,6 +1802,11 @@ def get_order_detail(invoice_name):
 		"returns": returns,
 		"can_return": can_return,
 		"return_block_reason": return_block_reason,
+		"can_cancel_draft": invoice.docstatus == 0 and is_sale and not cancel_block,
+		"cancel_block_reason": cancel_block,
+		"can_cancel_paid": not paid_cancel_block,
+		"cancel_paid_block_reason": paid_cancel_block or "",
+		"resolve_outcomes": resolve_outcomes,
 		"order_type": invoice.order_type,
 		"order_channel": invoice.order_channel,
 		"status": invoice.status,
@@ -1821,6 +1849,7 @@ def pay_cash(invoice_name):
 	Profile không có mode loại Cash -> lỗi rõ."""
 	_require_sale_role()
 	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	_rules().require_scope(invoice, _pos_roles())  # chỉ đơn của chi nhánh mình (2026-12-07)
 
 	if invoice.docstatus != 0:
 		frappe.throw(_("Đơn {0} không ở trạng thái Draft.").format(invoice_name))
@@ -1873,18 +1902,18 @@ def cancel_draft_order(invoice_name, force=0, reason=None, note=None):
 	from ..doctype.pos_invoice_hooks import order_cancel as OC
 
 	_require_sale_role()
-	if reason is None:
-		reason = OC.REASON_LEGACY
-	else:
-		reason = str(reason).strip()
-		if reason not in OC.MANUAL_REASONS:
-			frappe.throw(_("Chọn lý do hủy đơn: {0}.").format(", ".join(OC.MANUAL_REASONS)))
-		if reason == OC.REASON_OTHER and not (note or "").strip():
-			frappe.throw(_("Lý do \"Khác\": nhập ghi chú."))
+	reason = OC.REASON_LEGACY if reason is None else OC.validate_manual_reason(reason, note)
 	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	roles = _pos_roles()
+	rules = _rules()
+	rules.require_scope(invoice, roles)
 
 	if invoice.docstatus != 0:
-		frappe.throw(_("Đơn {0} đã thanh toán, không thể hủy tại POS.").format(invoice_name))
+		frappe.throw(_("Đơn {0} đã thanh toán: dùng \"Hủy đơn đã thanh toán\" (quản lý) hoặc \"Trả đơn\".").format(invoice_name))
+	# 2026-12-07: người tạo đơn / chủ ca đang mở; nháp của ca cũ chỉ quản lý (order_rules.draft_cancel_block).
+	block = rules.draft_cancel_block(invoice, roles)
+	if block:
+		frappe.throw(block, frappe.PermissionError)
 
 	if (invoice.get("payment_status") or "") == "Đang chờ" and not int(force or 0):
 		frappe.throw(
@@ -1905,6 +1934,48 @@ def cancel_draft_order(invoice_name, force=0, reason=None, note=None):
 	}
 
 
+@frappe.whitelist(methods=["POST"])
+def cancel_paid_order(invoice_name, reason=None, note=None):
+	"""Hủy đơn ĐÃ THANH TOÁN (docstatus 1 -> 2) — đường duy nhất (before_cancel chặn mọi đường khác). 2026-12-07.
+
+	- POS MANAGER: bếp còn "Chưa làm", đơn thuộc ca đang mở, đơn của chi nhánh mình.
+	- Administrator / System Manager: bỏ qua điều kiện bếp + ca; vẫn bắt buộc lý do và ghi log.
+	- POS CASHIER / KITCHEN / Accounts Manager (không kèm 2 role trên): bị chặn -> dùng "Trả đơn".
+	- Luôn chặn: đơn đã gộp khi đóng ca, đơn đã có chứng từ trả, chứng từ trả.
+	Lý do thuộc order_cancel.MANUAL_REASONS ("Khác" bắt buộc ghi chú) -> custom_cancel_reason + Comment (người, giờ, trạng thái pha chế).
+	Hiệu lực: hook on_cancel của ERPNext (điểm tích) + MYPOS (payment_status "Hủy", nhả thẻ bàn). Đơn chuyển khoản: hoàn tiền làm tay.
+	"""
+	from ..doctype.pos_invoice_hooks import order_cancel as OC
+	from ..doctype.pos_invoice_hooks.order_return import lock_invoice
+
+	reason = OC.validate_manual_reason(reason, note)
+	rules = _rules()
+	if not (rules.is_superuser() or rules.is_pos_manager()):
+		frappe.throw(_("Chỉ quản lý (POS MANAGER) được hủy đơn đã thanh toán. Thu ngân dùng \"Trả đơn\"."), frappe.PermissionError)
+	lock_invoice(invoice_name)  # không chạy chồng với pha chế / trả đơn
+	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	rules.require_scope(invoice, _pos_roles())
+	block = rules.paid_cancel_block(invoice)
+	if block:
+		frappe.throw(block)
+
+	kitchen = invoice.get("custom_kitchen_status") or ""
+	paid_by_bank = any(
+		flt(p.amount) and frappe.db.get_value("Mode of Payment", p.mode_of_payment, "type") == "Bank" for p in invoice.payments
+	)
+	invoice.flags[OC.CANCEL_REASON_FLAG] = OC.cancel_text(OC.SOURCE_MANUAL_PAID, reason, note)
+	invoice.flags.ignore_permissions = True
+	invoice.cancel()
+	return {
+		"invoice_name": invoice.name,
+		"cancel_reason": invoice.get("custom_cancel_reason") or "",
+		"kitchen_status": kitchen,
+		"paid_by_bank": cint(paid_by_bank),
+		"message": _("Đã hủy đơn {0}.").format(invoice.name)
+		+ (_(" Đơn trả bằng chuyển khoản: hoàn tiền cho khách làm tay ngoài hệ thống.") if paid_by_bank else ""),
+	}
+
+
 @frappe.whitelist()
 def generate_qr(invoice_name):
 	"""Sinh mã VietQR cho đơn (idempotent — gọi lại trả về mã cũ)."""
@@ -1912,6 +1983,9 @@ def generate_qr(invoice_name):
 
 	from .customer_display_api import touch_order
 
+	# 2026-12-07: trước đây không kiểm role / chi nhánh. Thu ngân / quản lý, đơn của chi nhánh mình.
+	_require_sale_role()
+	_rules().require_scope(frappe.get_doc("POS Invoice", invoice_name), _pos_roles())
 	result = generate_qr_for_invoice(invoice_name)
 	# Màn khách hiện mã QR của đơn (sau commit; lỗi không chặn sinh QR).
 	if result and result.get("qr_url"):
@@ -2119,6 +2193,7 @@ def set_kitchen_status(invoice_name, status):
 	# Khóa dòng đơn trước khi đọc (2026-12-05): không chạy chồng với trả đơn (return_api), bên nào khóa trước thắng.
 	R.lock_invoice(invoice_name)
 	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	_rules().require_scope(invoice, roles)  # chỉ đơn của chi nhánh mình (2026-12-07)
 	if invoice.docstatus != 1 or cint(invoice.get("is_return")) or invoice.status not in SOLD_STATUSES:
 		frappe.throw(_("Đơn {0} chưa thanh toán.").format(invoice_name))
 
@@ -2146,7 +2221,10 @@ def set_kitchen_status(invoice_name, status):
 	elif status == KITCHEN_FLOW[-1]:
 		invoice.kitchen_completed_by = frappe.session.user
 		invoice.kitchen_completed_at = now_datetime()
-	invoice.save(ignore_permissions=True)  # hook on_update_after_submit tự nhả thẻ bàn
+	from ..doctype.pos_invoice_hooks.kitchen_status import kitchen_context
+
+	with kitchen_context():  # đường hợp lệ: không bị chặn "sửa tay" (before_update_after_submit)
+		invoice.save(ignore_permissions=True)  # hook on_update_after_submit tự nhả thẻ bàn
 	return {"invoice_name": invoice.name, "kitchen_status": status}
 
 
@@ -2190,11 +2268,21 @@ def _resolve_open_order(invoice_name, outcome, reason=None, note=None):
 
 	lock_invoice(invoice_name)  # không chạy chồng với trả đơn (2026-12-05)
 	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	roles = _pos_roles()
+	rules = _rules()
+	rules.require_scope(invoice, roles)
 	if invoice.docstatus != 1 or cint(invoice.get("is_return")) or invoice.status not in (*SOLD_STATUSES, "Consolidated"):
 		frappe.throw(_("Đơn {0} chưa thanh toán hoặc không phải đơn bán.").format(invoice_name))
 	current = invoice.custom_kitchen_status or KS.KS_TODO
 	if current not in KS.KITCHEN_BLOCK_STATUSES:
 		frappe.throw(_("Đơn {0} đã kết thúc ({1}).").format(invoice_name, current))
+	# 2026-12-07: bước chuyển theo trạng thái (Chưa làm -> chỉ Không thực hiện được) + thu ngân chỉ đơn của ca mình (order_rules).
+	block = rules.resolve_actor_block(invoice, roles)
+	if block:
+		frappe.throw(block, frappe.PermissionError)
+	block = rules.resolve_transition_block(invoice, outcome)
+	if block:
+		frappe.throw(block)
 	reason = (reason or "").strip()
 	# Giao bình thường (Đã làm -> Đã hoàn thành) không cần lý do; mọi trường hợp khác bắt buộc.
 	if not (outcome == KS.KS_COMPLETED and current == KS.KS_PREPARED) and not reason:

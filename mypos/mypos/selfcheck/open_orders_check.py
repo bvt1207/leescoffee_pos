@@ -75,6 +75,7 @@ def check_open_orders(pos_profile=None, item_code=None, mode_of_payment=None, pr
 				doc = frappe.get_doc(dt, name)
 				if cancel and doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
+					doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 					doc.cancel()
 				frappe.delete_doc(dt, name, force=1, ignore_permissions=True)
 				frappe.db.commit()
@@ -169,6 +170,7 @@ def check_open_orders(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		doc = frappe.get_doc("POS Invoice", name)
 		if doc.docstatus == 1:
 			doc.flags.ignore_permissions = True
+			doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 			doc.cancel()
 
 	admin = frappe.session.user
@@ -202,7 +204,8 @@ def check_open_orders(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		prof.set("custom_walk_in_customer", wi.name)
 		prof.disabled = 0
 		prof.set("applicable_for_users", [])
-		for key in ("A", "M"):
+		# K (pha chế) thuộc profile: set_kitchen_status kiểm chi nhánh của đơn (2026-12-07, như màn Pha chế — quy tắc D1).
+		for key in ("A", "M", "K"):
 			prof.append("applicable_for_users", {"user": users[key], "default": 0})
 		# 2026-11-25: mỗi Branch tối đa 1 profile đang bật (pos_profile_hooks). Profile tạm cùng Branch với profile thật
 		# -> bật cờ chỉ dùng cho self-test (không đặt được từ Desk/API).
@@ -243,6 +246,8 @@ def check_open_orders(pos_profile=None, item_code=None, mode_of_payment=None, pr
 
 		print("== 3. resolve_open_order ==")
 		p2 = paid()
+		# 2026-12-07: "Khách không nhận" chỉ từ "Đã làm" (order_rules.RESOLVE_TRANSITIONS).
+		as_user("K", P.set_kitchen_status, p2, "Đã làm")
 		_r, err = as_user("A", P.resolve_open_order, p2, "Khách không nhận")
 		blocked("3a 'Khách không nhận' thiếu lý do -> từ chối", err, "nhập lý do")
 		_r, err = as_user("A", P.resolve_open_order, p2, "Khách không nhận", "Gọi 3 lần không ai nhận")
@@ -255,11 +260,12 @@ def check_open_orders(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		_r, err = check_closing("A")
 		passed("3d Đơn 'Khách không nhận' không chặn đóng ca", err)
 		p3 = paid()
-		_r, err = as_user("A", P.resolve_open_order, p3, "Đã hoàn thành")
-		blocked("3e 'Đã hoàn thành' từ 'Chưa làm' thiếu lý do -> từ chối", err, "nhập lý do")
+		# 2026-12-07: không bỏ qua bếp — "Chưa làm" chỉ sang "Không thực hiện được" (order_rules.RESOLVE_TRANSITIONS).
 		_r, err = as_user("A", P.resolve_open_order, p3, "Đã hoàn thành", "Giao luôn bánh có sẵn")
-		ok("3f 'Đã hoàn thành' từ 'Chưa làm' có lý do -> OK, lý do lưu",
-			err is None and st(p3).custom_kitchen_status == "Đã hoàn thành" and "Giao luôn" in (st(p3).kitchen_outcome_reason or ""), f"({err})")
+		blocked("3e 'Đã hoàn thành' từ 'Chưa làm' (có lý do) -> từ chối", err, "không chuyển được")
+		_r, err = as_user("A", P.resolve_open_order, p3, "Khách không nhận", "Khách bỏ về")
+		ok("3f 'Khách không nhận' từ 'Chưa làm' -> từ chối, đơn vẫn 'Chưa làm'",
+			err is not None and "không chuyển được" in str(err).lower() and st(p3).custom_kitchen_status == "Chưa làm", f"({err})")
 		p4 = paid()
 		as_user("K", P.set_kitchen_status, p4, "Đã làm")
 		_r, err = as_user("A", P.resolve_open_order, p4, "Đã hoàn thành")
@@ -292,6 +298,7 @@ def check_open_orders(pos_profile=None, item_code=None, mode_of_payment=None, pr
 			bname = bz[0]["name"]
 			pd = paid("Dine In", buzzer=bname)
 			ok("5a Đơn Dine In đã thanh toán giữ thẻ (Đang dùng)", frappe.db.get_value("MYPOS Buzzer", bname, "status") == "Đang dùng")
+			as_user("K", P.set_kitchen_status, pd, "Đã làm")  # "Khách không nhận" chỉ từ "Đã làm" (2026-12-07)
 			as_user("A", P.resolve_open_order, pd, "Khách không nhận", "Khách bỏ về")
 			free = [b for b in as_user("A", P.get_buzzers)[0] if b["name"] == bname][0]
 			ok("5b 'Khách không nhận' -> thẻ Sẵn sàng + trống", frappe.db.get_value("MYPOS Buzzer", bname, "status") == "Sẵn sàng"

@@ -178,6 +178,12 @@ export const api = {
 		"cancel_draft_order",
 		{ invoice_name, force, reason, note }
 	),
+	/** Hủy đơn ĐÃ THANH TOÁN (2026-12-07): chỉ quản lý; server kiểm bếp "Chưa làm" + ca đang mở + lý do. */
+	cancelPaidOrder: (invoice_name: string, reason: string, note?: string) =>
+		call<{ invoice_name: string; cancel_reason: string; paid_by_bank: number; message: string }>(
+			"cancel_paid_order",
+			{ invoice_name, reason, note }
+		),
 	// Trả đơn (quản lý). Server là nguồn quyết định: dòng trả được, số tiền hoàn, chặn khi không đủ điều kiện.
 	getReturnOptions: (invoice_name: string) =>
 		call<ReturnOptions>("get_return_options", { invoice_name }, { base: RETURN_API_BASE }),

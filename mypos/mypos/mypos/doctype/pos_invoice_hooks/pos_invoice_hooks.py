@@ -227,6 +227,10 @@ class PosInvoiceHooks:
                     frappe.log_error(title="MYPOS: không cập nhật được trạng thái trả của đơn gốc khi hủy chứng từ trả",
                         message=f"return={doc.name} original={doc.return_against}\n{frappe.get_traceback()}")
             return
+        # Lý do + người hủy (2026-12-07): chỉ hủy qua pos_api.cancel_paid_order (before_cancel đã chặn đường khác).
+        from .order_cancel import log_paid_cancel
+
+        log_paid_cancel(doc)
         if doc.get("payment_status") != PAYMENT_CANCELLED:
             doc.db_set("payment_status", PAYMENT_CANCELLED, update_modified=False)
         if doc.order_type != "Dine In" or not doc.buzzer:
@@ -252,6 +256,20 @@ def on_update_after_submit(doc, method=None):
 
 def on_cancel(doc, method=None):
     return PosInvoiceHooks.on_cancel(doc, method)
+
+
+def before_update_after_submit(doc, method=None):
+    """Chặn sửa tay trạng thái pha chế trên đơn đã submit (Desk / REST); quản trị sửa được + Comment (kitchen_status.py)."""
+    from .kitchen_status import guard_manual_edit
+
+    guard_manual_edit(doc)
+
+
+def before_cancel(doc, method=None):
+    """Hủy đơn đã thanh toán chỉ qua pos_api.cancel_paid_order (order_cancel.guard_paid_cancel)."""
+    from .order_cancel import guard_paid_cancel
+
+    guard_paid_cancel(doc)
 
 
 def validate(doc, method=None):

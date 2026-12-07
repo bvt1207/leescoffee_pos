@@ -70,6 +70,7 @@ def check_poll_load(pos_profile=None, item_code=None, mode_of_payment=None, pric
 				doc = frappe.get_doc(dt, name)
 				if cancel and doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
+					doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 					doc.cancel()
 				frappe.delete_doc(dt, name, force=1, ignore_permissions=True)
 				frappe.db.commit()
@@ -300,6 +301,7 @@ def check_poll_load(pos_profile=None, item_code=None, mode_of_payment=None, pric
 		def _cancel_submitted():
 			inv = frappe.get_doc("POS Invoice", ps)
 			inv.flags.ignore_permissions = True
+			inv.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 			inv.cancel()
 
 		changed("4f Hủy đơn đã thanh toán (on_cancel) -> đổi", prof1, _cancel_submitted)

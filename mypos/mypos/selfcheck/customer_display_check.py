@@ -69,6 +69,7 @@ def check_customer_display(pos_profile=None, item_code=None, mode_of_payment=Non
 				doc = frappe.get_doc(dt, name)
 				if cancel and doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
+					doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 					doc.cancel()
 				frappe.delete_doc(dt, name, force=1, ignore_permissions=True)
 				frappe.db.commit()

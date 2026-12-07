@@ -23,8 +23,9 @@ const SHIFT_LIMIT = 200;
 const HISTORY_PAGE = 100;
 /** Chờ người dùng gõ xong ô tìm kiếm trước khi hỏi server (chế độ Lịch sử). */
 const SEARCH_DEBOUNCE_MS = 350;
-/** Lý do hủy đơn Draft — khớp order_cancel.MANUAL_REASONS ở backend (pos_invoice_hooks/order_cancel.py). "Khác" bắt buộc ghi chú. */
-const CANCEL_REASONS = ["Khách đổi ý", "Đặt nhầm", "Khách không lấy", "Khác"] as const;
+/** Lý do hủy đơn (nháp + đã thanh toán, 2026-12-07) — khớp order_cancel.MANUAL_REASONS ở backend (pos_invoice_hooks/order_cancel.py).
+ * "Khác" bắt buộc ghi chú. */
+const CANCEL_REASONS = ["Khách đổi ý", "Đặt nhầm", "Khách không lấy", "Nhập sai đơn đã thanh toán", "Khác"] as const;
 const REASON_OTHER = "Khác";
 /** Thẻ đơn hiện nhãn "Tự hủy sau …" khi còn ít hơn số phút này. */
 const AUTO_CANCEL_WARN_MINUTES = 30;
@@ -70,6 +71,9 @@ export default function Orders() {
 	const [detail, setDetail] = useState<OrderDetail | null>(null);
 	const [qr, setQr] = useState<QrInfo | null>(null);
 	const [confirmCancel, setConfirmCancel] = useState(false);
+	// Hộp lý do dùng chung: hủy nháp (false) hoặc hủy đơn đã thanh toán (true, chỉ quản lý — server kiểm lại).
+	const [cancelPaid, setCancelPaid] = useState(false);
+	const [notice, setNotice] = useState("");
 	const [cancelReason, setCancelReason] = useState("");
 	const [cancelNote, setCancelNote] = useState("");
 	const [receipt, setReceipt] = useState<{ order: OrderDetail; forced: boolean } | null>(null);
@@ -287,9 +291,10 @@ export default function Orders() {
 		});
 
 
-	const openCancel = () => {
+	const openCancel = (paid = false) => {
 		setCancelReason("");
 		setCancelNote("");
+		setCancelPaid(paid);
 		setConfirmCancel(true);
 	};
 	const canCancel = !!cancelReason && (cancelReason !== REASON_OTHER || cancelNote.trim().length > 0);
@@ -297,8 +302,14 @@ export default function Orders() {
 	const cancelOrder = () =>
 		run(async () => {
 			if (!detail || !canCancel) return;
-			const waiting = detail.payment_status === "Đang chờ";
-			await api.cancelDraftOrder(detail.name, waiting ? 1 : 0, cancelReason, cancelNote.trim());
+			setNotice("");
+			if (cancelPaid) {
+				const res = await api.cancelPaidOrder(detail.name, cancelReason, cancelNote.trim());
+				setNotice(res.message);
+			} else {
+				const waiting = detail.payment_status === "Đang chờ";
+				await api.cancelDraftOrder(detail.name, waiting ? 1 : 0, cancelReason, cancelNote.trim());
+			}
 			if (awaitingQr.current === detail.name) awaitingQr.current = null;
 			setConfirmCancel(false);
 			setSelected(null);
@@ -346,6 +357,7 @@ export default function Orders() {
 		return (
 		<div className="pos-orders-page">
 			{error ? <div className="pos-alert pos-alert--error">{error}</div> : null}
+			{notice ? <div className="pos-alert">{notice}</div> : null}
 
 			<div className="pos-orders-bar">
 				{isManager ? (
@@ -767,7 +779,13 @@ export default function Orders() {
 										<button type="button" className="pos-btn" disabled={busy} onClick={genQr}>
 											Thanh toán QR
 										</button>
-										<button type="button" className="pos-btn pos-btn--danger" disabled={busy} onClick={openCancel}>
+										<button
+											type="button"
+											className="pos-btn pos-btn--danger"
+											disabled={busy || detail.can_cancel_draft === false}
+											title={detail.can_cancel_draft === false ? detail.cancel_block_reason : undefined}
+											onClick={() => openCancel(false)}
+										>
 											Hủy đơn
 										</button>
 									</>
@@ -794,7 +812,16 @@ export default function Orders() {
 										Trả đơn
 									</button>
 								) : null}
+								{!isDraft && detail.can_cancel_paid ? (
+									// Chỉ hiện khi server cho (quản lý, bếp "Chưa làm", đơn của ca đang mở; quản trị bỏ qua điều kiện).
+									<button type="button" className="pos-btn pos-btn--danger" disabled={busy} onClick={() => openCancel(true)}>
+										Hủy đơn đã thanh toán
+									</button>
+								) : null}
 							</div>
+							{isDraft && detail.can_cancel_draft === false && detail.cancel_block_reason ? (
+								<div className="pos-order-detail__auto">Không hủy được: {detail.cancel_block_reason}</div>
+							) : null}
 							{!isDraft && canReturnRole && !detail.can_return && detail.return_block_reason ? (
 								<div className="pos-order-detail__auto">Không trả được: {detail.return_block_reason}</div>
 							) : null}
@@ -809,7 +836,7 @@ export default function Orders() {
 				<div className="pos-modal-backdrop" onClick={() => setConfirmCancel(false)}>
 					<div className="pos-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
 						<div className="pos-modal__header">
-							<h3>Hủy đơn {detail.name}?</h3>
+							<h3>{cancelPaid ? "Hủy đơn đã thanh toán" : "Hủy đơn"} {detail.name}?</h3>
 							<button type="button" className="pos-modal__close" aria-label="Đóng" onClick={() => setConfirmCancel(false)}>
 								×
 							</button>
@@ -818,6 +845,7 @@ export default function Orders() {
 							<p>
 								Đơn sẽ bị hủy và lưu lại để đối soát.
 								{detail.order_type === "Dine In" ? " Thẻ bàn sẽ được trả về." : ""}
+								{cancelPaid ? " Đơn đã thu tiền: hoàn tiền cho khách (chuyển khoản thì làm tay ngoài hệ thống)." : ""}
 							</p>
 							<fieldset className="pos-reason">
 								<legend className="pos-reason__legend">Lý do hủy</legend>
@@ -845,7 +873,8 @@ export default function Orders() {
 									autoFocus
 								/>
 							) : null}
-							{waitingQr ? (
+							{error ? <div className="pos-alert pos-alert--error">{error}</div> : null}
+							{waitingQr && !cancelPaid ? (
 								<div className="pos-alert pos-alert--error">
 									Đơn đang chờ thanh toán QR. Hãy chắc chắn khách chưa chuyển tiền.
 								</div>

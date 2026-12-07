@@ -499,6 +499,7 @@ def check_pos_shift_report():
 					c = frappe.get_doc("POS Closing Entry", ce_name)
 					if c.docstatus == 1:
 						c.flags.ignore_permissions = True
+						c.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 						c.cancel()
 					for lg in logs:
 						for si in (lg.consolidated_invoice, lg.consolidated_credit_note):

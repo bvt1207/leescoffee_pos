@@ -208,6 +208,7 @@ def check_legacy_options(item_plain=None, item_with_options=None, mode_of_paymen
 				def _drop(n=n):
 					doc = frappe.get_doc("POS Invoice", n)
 					if doc.docstatus == 1:
+						doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 						doc.cancel()
 					frappe.delete_doc("POS Invoice", n, force=1, ignore_permissions=True)
 

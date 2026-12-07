@@ -10,9 +10,11 @@ Trạng thái kết thúc = không còn giữ thẻ bàn, không chặn đóng c
 hàng đợi "Cần xử lý".
 """
 
+from contextlib import contextmanager
+
 import frappe
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import get_datetime, now_datetime
 
 KS_TODO = "Chưa làm"
 KS_PREPARED = "Đã làm"
@@ -41,6 +43,67 @@ LIST_LIMIT = 10  # số mã đơn liệt kê mỗi nhóm trong thông báo chặ
 
 def is_terminal(status):
 	return (status or "") in KITCHEN_TERMINAL_STATUSES
+
+
+# --- Khóa sửa tay (2026-12-07, docs/rules/roles.md §2f) ---------------------------------------------
+# Trạng thái pha chế + người / giờ / lý do chỉ đổi qua API MYPOS (set_kitchen_status, resolve_open_order — các hàm này lưu trong
+# kitchen_context). Sửa tay trên Desk / REST (lưu đơn đã submit) -> chặn; Administrator / System Manager được sửa, mỗi lần ghi Comment.
+# Đường ghi bằng db_set (on_submit, trả đơn, đơn đã gộp) không chạy hook nên không bị ảnh hưởng.
+GUARDED_FIELDS = (
+	"custom_kitchen_status",
+	"kitchen_done_by",
+	"kitchen_done_at",
+	"kitchen_completed_by",
+	"kitchen_completed_at",
+	"kitchen_outcome_reason",
+)
+_DATETIME_FIELDS = ("kitchen_done_at", "kitchen_completed_at")
+_CTX_ATTR = "mypos_kitchen_ctx"
+MANUAL_EDIT_MSG = _(
+	"Trạng thái pha chế chỉ đổi được trên màn Pha chế / Đơn hàng của MYPOS (theo quy tắc từng vai trò), "
+	"không sửa tay trên Desk hoặc API khác."
+)
+
+
+@contextmanager
+def kitchen_context():
+	"""Cho phép lưu đơn đã submit có đổi GUARDED_FIELDS trong khối này (chỉ code server đặt được)."""
+	prev = getattr(frappe.local, _CTX_ATTR, False)
+	setattr(frappe.local, _CTX_ATTR, True)
+	try:
+		yield
+	finally:
+		setattr(frappe.local, _CTX_ATTR, prev)
+
+
+def _norm(field, value):
+	if field in _DATETIME_FIELDS:
+		return get_datetime(value) if value else None
+	return value or ""
+
+
+def guard_manual_edit(doc):
+	"""before_update_after_submit của POS Invoice: chặn sửa tay GUARDED_FIELDS; quản trị được sửa nhưng ghi Comment."""
+	before = doc.get_doc_before_save()
+	if not before:
+		return
+	changed = [f for f in GUARDED_FIELDS if doc.meta.has_field(f) and _norm(f, doc.get(f)) != _norm(f, before.get(f))]
+	if not changed or getattr(frappe.local, _CTX_ATTR, False):
+		return
+	from .order_rules import is_superuser
+
+	if not is_superuser():
+		frappe.throw(MANUAL_EDIT_MSG, frappe.PermissionError)
+	doc.add_comment(
+		"Info",
+		_("Sửa tay trạng thái pha chế (quản trị): {0} → {1} (trường: {2}). Bởi {3} lúc {4}.").format(
+			before.get("custom_kitchen_status") or _("(trống)"),
+			doc.get("custom_kitchen_status") or _("(trống)"),
+			", ".join(changed),
+			frappe.session.user,
+			now_datetime(),
+		),
+	)
 
 
 # --- Đơn dở của ca --------------------------------------------------------------------------------
@@ -127,7 +190,8 @@ def set_terminal(invoice, outcome, reason=None, note=None):
 	invoice.kitchen_completed_by = actor
 	invoice.kitchen_completed_at = now_datetime()
 	invoice.kitchen_outcome_reason = text or None
-	invoice.save(ignore_permissions=True)
+	with kitchen_context():
+		invoice.save(ignore_permissions=True)
 	invoice.add_comment(
 		"Info",
 		_("Kết thúc đơn: {0} → {1}{2}. Bởi {3}.").format(

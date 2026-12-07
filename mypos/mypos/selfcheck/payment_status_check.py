@@ -72,6 +72,7 @@ def check_payment_status(pos_profile=None, item_code=None, mode_of_payment=None,
 				doc = frappe.get_doc(dt, name)
 				if cancel and doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
+					doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 					doc.cancel()
 				frappe.delete_doc(dt, name, force=1, ignore_permissions=True)
 				frappe.db.commit()
@@ -268,6 +269,7 @@ def check_payment_status(pos_profile=None, item_code=None, mode_of_payment=None,
 		doc = frappe.get_doc("POS Invoice", d2)
 		doc.flags.ignore_permissions = True
 		try:
+			doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 			doc.cancel()
 			r = row(d2)
 			ok("4c Hủy đơn đã submit (on_cancel) -> Hủy", r.docstatus == 2 and r.payment_status == CANCELLED, f"({r})")

@@ -55,9 +55,9 @@ Không cấp Delete. Không cấp Cancel / Amend — **ngoại lệ duy nhất: 
 | Account | R | — | S R W C |
 | Customer | R | — | S R W C |
 | Item | R | — | S R W C |
-| POS Invoice | S R W C Sub | — | S R W C Sub + Report |
-| POS Invoice Merge Log | S R W C Sub | — | S R W C Sub |
-| Sales Invoice | S R W C Sub | — | S R W C Sub |
+| POS Invoice | S R W C Sub (giữ có lý do, §2f) | — | S R W C Sub + Report (giữ có lý do, §2f) |
+| POS Invoice Merge Log | S R W (bỏ C Sub 2026-12-07, §2f) | — | S R W C Sub |
+| Sales Invoice | S R W C Sub (đóng ca cần, §2f — rủi ro đã biết) | — | S R W C Sub |
 | Address | R | — | R W C |
 | Contact | R | — | R W C |
 | Branch | — | — | S R W C |
@@ -159,14 +159,70 @@ Nguồn sự thật là `PERMS` trong patch; sửa bảng này thì sửa cả p
     (`custom_kitchen_status`, `in_standard_filter`), "Có tiền về sau khi hủy" (`custom_late_payment`).
   - 3 nút "Lọc nhanh" (`pos_invoice_list.js`, `doctype_list_js`) **đã bỏ 2026-11-26** (chủ dự án quyết định): dùng bộ lọc chuẩn ở trên.
 - Form POS Invoice (`public/js/pos_invoice.js`, chỉ manager): Draft → nút **"Hủy đơn"** (lý do; "Khác" bắt buộc ghi chú; đơn "Đang chờ" QR phải tích
-  xác nhận → `force=1`) → `pos_api.cancel_draft_order`. Đơn đã thu tiền đang rỗng / Chưa làm / Đã làm → nút **"Xử lý đơn"** (Đã hoàn thành /
-  Không thực hiện được / Khách không nhận, lý do bắt buộc) → `pos_api.resolve_open_order`.
+  xác nhận → `force=1`) → `pos_api.cancel_draft_order`. Đơn đã thu tiền đang rỗng / Chưa làm / Đã làm → nút **"Xử lý đơn"** (kết quả theo trạng thái
+  hiện tại, §2f; lý do bắt buộc) → `pos_api.resolve_open_order`. Từ 2026-12-07: nút **"Hủy đơn đã thanh toán"** → `pos_api.cancel_paid_order` (§2f);
+  nút "Cancel" chuẩn của ERPNext bị chặn ở server.
   - Đơn Paid → `kitchen_status.set_terminal` (save → hook nhả thẻ bàn). Đơn đã gộp (Consolidated) → `pos_api._resolve_consolidated`
     (chỉ manager, `db_set`, comment, `PosInvoiceHooks.release_buzzer`).
 - Thông báo (Notification Log) còn MỘT loại: tiền về sau khi đơn đã hủy (`sepay.md` §3) → quản lý của chi nhánh (`profile_managers`: user bật +
   role POS MANAGER + thuộc Applicable for Users), không có ai → mọi POS MANAGER.
 - Phân chi nhánh trên Desk: User Permission `Allow = POS Profile` cho từng manager (cấu hình, không code). [Inference, đọc mã] /pos dùng
   `get_all` / `qb` nên không bị User Permission ảnh hưởng.
+
+### 2f. Vòng đời đơn theo vai trò (2026-12-07) — selfcheck 39/39 PASS trên bench DEV (Claude chạy), chờ Van test tay
+
+Quyết định chủ dự án (2026-12-07). Quy tắc theo vai trò ở MỘT nơi: `doctype/pos_invoice_hooks/order_rules.py` (hàm `*_block` trả lý do tiếng Việt;
+server throw, `get_order_detail` trả cờ cho giao diện). Kiểm tra: `selfcheck/invoice_lifecycle_check.py` (L1–L13, mỗi mục một case chặn + một case hợp lệ).
+
+| Thao tác | KITCHEN | CASHIER | MANAGER | System Manager / Administrator |
+|---|---|---|---|---|
+| Pha chế Chưa làm → Đã làm (`set_kitchen_status`) | được | — | được | được |
+| Pha chế Đã làm → Đã hoàn thành | — | được | được | được |
+| Đổi ngược / nhảy bước | — | — | — | — (chỉ sửa tay, xem dưới) |
+| Sửa tay `custom_kitchen_status` (+ người / giờ / lý do) trên Desk / REST | chặn | chặn | chặn | được, mỗi lần ghi Comment (ai, lúc nào, từ → sang) |
+| Kết thúc đơn dở (`resolve_open_order`) | — | chỉ đơn của ca đang mở của chính mình | toàn chi nhánh, kể cả ca cũ | như MANAGER |
+| Hủy nháp (`cancel_draft_order`) | — | người tạo đơn / chủ ca đang mở; nháp ca cũ: chặn | được | được |
+| Hủy đơn đã thanh toán (`cancel_paid_order`) | — | chặn (dùng Trả đơn) | bếp "Chưa làm" + đơn của ca đang mở | bỏ qua điều kiện bếp + ca |
+| Trả hàng (`return_api`) | — | chỉ chủ ca của đơn | được | được |
+| Đơn khác chi nhánh (mọi API trên + `pay_cash`, `generate_qr`, `get_order_detail`) | chặn | chặn | chặn | được |
+
+- **Kết thúc đơn dở** (`order_rules.RESOLVE_TRANSITIONS`): "Đã làm" → Đã hoàn thành / Khách không nhận / Không thực hiện được; "Chưa làm" → CHỈ
+  Không thực hiện được. Không có "Chưa làm" → "Đã hoàn thành" (bỏ qua bếp: dùng "Không thực hiện được" có lý do, hoặc hủy). Lý do bắt buộc trừ
+  Đã làm → Đã hoàn thành.
+- **Khóa sửa tay**: hook `before_update_after_submit` (`kitchen_status.guard_manual_edit`) — đổi `custom_kitchen_status`, `kitchen_done_*`,
+  `kitchen_completed_*`, `kitchen_outcome_reason` ngoài ngữ cảnh API (`kitchen_context`) → PermissionError, trừ System Manager / Administrator (Comment).
+  Đường ghi bằng `db_set` (thanh toán, trả đơn, đơn đã gộp) không chạy hook.
+- **Hủy đơn đã thanh toán**: `pos_api.cancel_paid_order(invoice, reason, note)` — chỉ POS MANAGER (+ SM / Administrator); Accounts Manager không kèm
+  2 role này bị chặn. Luôn chặn: đơn đã gộp khi đóng ca, đơn đã có chứng từ trả. Lý do: `order_cancel.MANUAL_REASONS` (dùng chung với hủy nháp,
+  thêm "Nhập sai đơn đã thanh toán"; "Khác" bắt buộc ghi chú) → `custom_cancel_reason` = "Thủ công (đã thanh toán): …" + Comment (lý do, trạng thái
+  pha chế, người, giờ). Hook `before_cancel` (`order_cancel.guard_paid_cancel`) chặn mọi đường hủy khác (nút Cancel Desk, REST) cho MỌI user — chỉ
+  code server đặt được `doc.flags.mypos_cancel_reason`. Đơn chuyển khoản: hủy được, hoàn tiền làm tay (giữ "chỉ hoàn tiền mặt" cho trả hàng).
+- **Kho / thanh toán khi hủy** (đã kiểm L6, chạy thật): POS Invoice chưa gộp không ghi sổ kho / sổ cái; tồn khả dụng MYPOS chỉ tính đơn docstatus 0/1
+  → hủy là tồn trở lại; đóng ca (`pos_closing_entry.get_invoices`) không gom đơn đã hủy → tiền dự kiến không tính đơn hủy.
+- **Phạm vi chi nhánh**: `order_rules.require_scope` (POS Profile của người gọi, như `return_api._load`) trong `cancel_draft_order`, `cancel_paid_order`,
+  `set_kitchen_status`, `resolve_open_order`, `pay_cash`, `generate_qr`, `get_order_detail` (thêm `_require_pos_role`). Pha chế phải thuộc Applicable
+  for Users của profile (như màn Pha chế, quy tắc D1). `generate_qr` thêm `_require_sale_role`. `sepay.generate_qr_for_invoice` bỏ `@frappe.whitelist`
+  (trước đây mọi user đăng nhập gọi thẳng được; chỉ gọi nội bộ).
+- **Quyền DocType** (đã thử trên bench DEV bằng lần đóng ca thật, `invoice_lifecycle_check` L13; bản ghi quyền trước khi thử:
+  `~/mypos_backups/perm_before_20261207-102658.json`):
+  - POS Invoice Merge Log: **bỏ Create / Submit của CASHIER** (`roles.py` `PERMS_REVOKE`). ERPNext tạo log bằng `save(ignore_permissions=True)`
+    rồi `submit()` → thu ngân tự đóng ca và quản lý đóng thay đều chạy (phiếu đóng ca, Merge Log, Sales Invoice gộp submit; đơn tiền mặt + chuyển
+    khoản chuyển Consolidated).
+  - POS Invoice: **giữ S R W C Sub** cho CASHIER / MANAGER. Đã thử bỏ Create + Submit, lỗi thật: (1) đóng ca — `pos_invoice_merge_log.py:421`
+    `update_pos_invoices` gọi `doc.save()` trên từng đơn dưới chính user đóng ca, Frappe kiểm quyền `submit` (`document.py:1414`
+    `_check_transition_permission("submit")`) → PermissionError cho cả thu ngân và quản lý; (2) trả hàng — `make_sales_return` →
+    `get_mapped_doc` kiểm `check_permission("create")` dưới user thu ngân của ca → PermissionError. Đã khôi phục đúng bản ghi. Desk vẫn tạo / submit
+    được POS Invoice: các chốt chặn nghiệp vụ nằm ở hook (sửa tay pha chế, hủy, chứng từ trả).
+  - Sales Invoice: **giữ Create / Submit của CASHIER**. **Rủi ro đã biết**: thu ngân tạo được Sales Invoice trên Desk vì ERPNext tạo + submit Sales
+    Invoice gộp dưới chính user đóng ca (`pos_invoice_merge_log.py:184–185`, không bỏ qua quyền).
+  - [Unverified] Đóng ca ≥ 10 đơn: ERPNext đẩy việc gộp sang job nền (`enqueue_job`); trên site không bật developer_mode job chạy ở worker — chưa
+    kiểm user chạy job và quyền trong trường hợp này (bench DEV chạy ngay trong request).
+- **Tồn đọng**: API đóng ca / trả hàng chạy quyền cao (để bỏ Create / Submit POS Invoice, Create / Submit Sales Invoice của CASHIER); "hoàn chuyển
+  khoản làm tay" (Mode of Payment Bank âm) khi trả hàng; form mở / đóng ca trong `/pos`.
+- **Lệnh chỉ đọc** liệt kê đơn cũ có trạng thái pha chế bất thường (không sửa dữ liệu):
+  `bench --site <site> execute mypos.selfcheck.kitchen_anomalies.list_kitchen_anomalies` (mã K1–K9; K6 có thể báo nhầm đơn trước 2026-11-20 chưa có
+  `kitchen_done_at`).
+- Không có patch / migration schema. Cần `bench migrate` (hoặc `after_migrate`) để áp `PERMS_REVOKE` của Merge Log; `clear-cache` vì `hooks.py` đổi.
 
 ## 3. Cơ chế cài đặt
 
@@ -296,17 +352,18 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 | `pos_api.preview_pricing` | CASHIER, MANAGER |
 | `pos_api.get_orders` | **ĐÃ LÀM** (2026-11-20): `_require_sale_role`; `scope="history"` chỉ MANAGER (`_order_scope`) |
 | `pos_api.get_orders_summary` | **ĐÃ LÀM** (2026-11-20): như `get_orders`; `old_drafts` chỉ tính cho MANAGER |
-| `pos_api.get_order_detail` | KITCHEN, CASHIER, MANAGER (KITCHEN cần để in tem / phiếu pha chế) |
-| `pos_api.pay_cash` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role` |
-| `pos_api.cancel_draft_order` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; chưa làm: `force=1` chỉ MANAGER. Hủy = Cancelled + lý do (2026-11-23) |
-| `pos_api.generate_qr` | CASHIER, MANAGER |
+| `pos_api.get_order_detail` | **ĐÃ LÀM** (2026-12-07): `_require_pos_role` + phạm vi chi nhánh (§2f); trả cờ `can_cancel_draft`, `can_cancel_paid`, `resolve_outcomes` |
+| `pos_api.pay_cash` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; + phạm vi chi nhánh (2026-12-07) |
+| `pos_api.cancel_draft_order` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; 2026-12-07: phạm vi chi nhánh, người tạo / chủ ca, nháp ca cũ chỉ quản lý (§2f). Chưa làm: `force=1` chỉ MANAGER |
+| `pos_api.cancel_paid_order` | **ĐÃ LÀM** (2026-12-07): POS MANAGER (bếp Chưa làm, ca đang mở) / SM / Administrator (bỏ qua điều kiện); lý do bắt buộc (§2f) |
+| `pos_api.generate_qr` | **ĐÃ LÀM** (2026-12-07): `_require_sale_role` + phạm vi chi nhánh |
 | `pos_api.get_serve_queue` | **ĐÃ LÀM** (2026-11-23): `_require_sale_role`, lọc POS Profile của người gọi (§7b). `confirm_pickup` đã bỏ |
 | `pos_api.get_status_board` | KITCHEN, CASHIER, MANAGER |
 | `pos_api.get_kitchen_orders` | ĐÃ LÀM (§7) — lọc theo `KITCHEN_TABS_BY_ROLE` |
-| `pos_api.set_kitchen_status` | ĐÃ LÀM (§7) — theo `KITCHEN_TRANSITIONS_BY_ROLE`; đơn đã kết thúc → từ chối (2026-11-20) |
-| `pos_api.resolve_open_order` | **ĐÃ LÀM** (2026-11-20): `_require_sale_role` (§2d); đơn đã gộp chỉ manager. `resolve_open_orders`, `force_close_shift` đã bỏ 2026-11-23 |
+| `pos_api.set_kitchen_status` | ĐÃ LÀM (§7) — theo `KITCHEN_TRANSITIONS_BY_ROLE`; đơn đã kết thúc → từ chối (2026-11-20); + phạm vi chi nhánh (2026-12-07) |
+| `pos_api.resolve_open_order` | **ĐÃ LÀM** (2026-11-20): `_require_sale_role` (§2d); đơn đã gộp chỉ manager. 2026-12-07: bước theo trạng thái, thu ngân chỉ ca mình, phạm vi chi nhánh (§2f) |
 | `pos_invoice_hooks.get_status_board_orders` | KITCHEN, CASHIER, MANAGER |
-| `sepay.generate_qr_for_invoice` | CASHIER, MANAGER |
+| `sepay.generate_qr_for_invoice` | **Không còn whitelisted** (2026-12-07) — chỉ gọi nội bộ từ `pos_api.generate_qr` / `customer_order_api` |
 | `sepay.sepay_webhook` | Guest (giữ) — xác thực chữ ký **HMAC-SHA256** (`X-SePay-Signature` / `X-SePay-Timestamp`, secret `Branch.sepay_webhook_secret`, từ 0.2.0; `sepay.md` §1) |
 | `customer_display_api.*` | **ĐÃ LÀM** (2026-11-24): `_require_sale_role`, chỉ trạng thái của chính user + POS Profile của người gọi (`customer_display.md`) |
 | `customer_order_api.*` | Guest — kiểm tra token phiên khách, không dùng role (`order-qr.md`) |
@@ -320,8 +377,9 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
   đổi 2026-12-05 từ "chỉ quản lý") — hằng `return_api.RETURN_ROLE_KEYS`, kiểm ở server. POS KITCHEN → PermissionError. Đơn phải thuộc POS Profile của
   người gọi (thu ngân: phải nằm trong Applicable for Users), trong ca đang mở. Bảng role × thao tác: `returns.md` §1. Không thêm quyền DocType (chứng từ
   trả tạo bằng `ignore_permissions` dưới user thu ngân của ca, sau khi kiểm quyền ở API).
-- Chứng từ trả POS Invoice ngoài MYPOS bị chặn cho MỌI role (guard ở validate). Hiện trạng chưa đổi (ghi nhận 2026-12-05): CASHIER / MANAGER có
-  create + submit Sales Invoice (`PERMS`); không role MYPOS nào có Cancel POS Invoice.
+- Chứng từ trả POS Invoice ngoài MYPOS bị chặn cho MỌI role (guard ở validate). CASHIER / MANAGER có create + submit Sales Invoice (`PERMS`, đóng ca
+  cần — §2f); không role MYPOS nào có Cancel POS Invoice.
+- 2026-12-07 (§2f): thu ngân chỉ trả đơn của ca mình (chủ ca); thu ngân khác cùng chi nhánh → PermissionError (`order_rules.return_actor_block`).
 
 ## 10. Mua hàng cho chi nhánh (0.5.0)
 

@@ -364,6 +364,7 @@ def check_purchase_access():
 			p.insert()
 			made["Purchase Order"].append(p.name)
 			p.submit()
+			p.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 			p.cancel()
 			amended = frappe.copy_doc(p)
 			amended.amended_from = p.name
@@ -564,6 +565,7 @@ def check_purchase_access():
 			if d.docstatus == 1:
 				d.flags.ignore_permissions = True
 				d.flags.ignore_links = True
+				d.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 				d.cancel()
 			for ledger in ("GL Entry", "Payment Ledger Entry", "Stock Ledger Entry"):
 				frappe.db.delete(ledger, {"voucher_type": dt, "voucher_no": name})

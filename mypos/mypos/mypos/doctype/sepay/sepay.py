@@ -27,7 +27,8 @@ from ..branch_config.branch_config import (
 )
 from ..pos_invoice_hooks.pos_invoice_hooks import PAYMENT_CANCELLED, PAYMENT_PAID, PAYMENT_WAITING
 
-@frappe.whitelist()
+# 2026-12-07: KHÔNG còn @frappe.whitelist — trước đây mọi user đăng nhập gọi thẳng được (không kiểm role / chi nhánh).
+# Chỉ gọi nội bộ: pos_api.generate_qr (đã kiểm role + chi nhánh), customer_order_api.create_payment_qr (token phiên khách).
 def generate_qr_for_invoice(invoice_name):
     """Generate VietQR dynamic code for a POS Invoice.
 

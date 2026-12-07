@@ -70,6 +70,7 @@ def check_order_status(pos_profile=None, item_code=None, mode_of_payment=None, p
 				doc = frappe.get_doc(dt, name)
 				if cancel and doc.docstatus == 1:
 					doc.flags.ignore_permissions = True
+					doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 					doc.cancel()
 				frappe.delete_doc(dt, name, force=1, ignore_permissions=True)
 				frappe.db.commit()
@@ -288,16 +289,18 @@ def check_order_status(pos_profile=None, item_code=None, mode_of_payment=None, p
 			frappe.get_all = orig
 		ok(f"4f {S.ITEM_LIMIT + 3} món khác tên -> trả {S.ITEM_LIMIT}, items_more 3", len(lines) == S.ITEM_LIMIT and hidden == 3,
 			f"({len(lines)}, {hidden})")
-		as_user("A", P.resolve_open_order, m4, "Khách không nhận", "dọn thử")
+		as_user("A", P.resolve_open_order, m4, "Không thực hiện được", "dọn thử")  # từ "Chưa làm" (2026-12-07)
 
 		print("== 5. Đơn kết thúc có lý do / hủy / Draft không hiện ==")
 		f5 = paid("Take Away")
 		as_user("A", P.resolve_open_order, f5, "Không thực hiện được", "Hết nguyên liệu")
 		n5 = paid("Take Away")
+		as_user("K", P.set_kitchen_status, n5, "Đã làm")  # "Khách không nhận" chỉ từ "Đã làm" (2026-12-07)
 		as_user("A", P.resolve_open_order, n5, "Khách không nhận", "Khách bỏ về")
 		x5 = paid("Take Away")
 		inv = frappe.get_doc("POS Invoice", x5)
 		inv.flags.ignore_permissions = True
+		inv.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 		inv.cancel()
 		line = [{"item_code": item_code, "qty": 1, "options": []}]
 		dr = as_user("A", P.create_draft_order, line, "Take Away", mode_of_payment=mode_of_payment,

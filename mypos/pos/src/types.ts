@@ -318,6 +318,13 @@ export interface OrderDetail {
 	/** Server tính (chỉ quản lý): còn trả được không + lý do khi không. */
 	can_return?: boolean;
 	return_block_reason?: string;
+	/** 2026-12-07 (order_rules.py): server tính theo vai trò người xem — giao diện chỉ ẩn / khóa nút, server vẫn kiểm lại. */
+	can_cancel_draft?: boolean;
+	cancel_block_reason?: string;
+	can_cancel_paid?: boolean;
+	cancel_paid_block_reason?: string;
+	resolve_outcomes?: string[];
+	cancel_reason?: string;
 }
 
 export interface LoyaltyInfo {

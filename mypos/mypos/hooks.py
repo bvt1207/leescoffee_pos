@@ -187,6 +187,9 @@ doc_events = {
 		"before_save": "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.before_save",
 		"on_update_after_submit": "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.on_update_after_submit",
 		"on_cancel": "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.on_cancel",
+		# 2026-12-07 (docs/rules/roles.md §2f): trạng thái pha chế chỉ đổi qua API MYPOS; hủy đơn đã thanh toán chỉ qua cancel_paid_order.
+		"before_update_after_submit": "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.before_update_after_submit",
+		"before_cancel": "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.before_cancel",
 		# Phiên bản thay đổi theo POS Profile (Redis, sau commit) -> màn POS chỉ tải lại khi đổi (change_feed.py).
 		"on_change": "mypos.mypos.doctype.pos_invoice_hooks.change_feed.on_doc_change",
 	},

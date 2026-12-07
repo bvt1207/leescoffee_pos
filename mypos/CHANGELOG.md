@@ -14,11 +14,26 @@
   `_require_open_shift`). Chưa có ca của chính user trên POS Profile → lỗi "Chưa mở ca …" kèm hướng dẫn mở ca trên Desk; profile đang có ca của người
   khác → lỗi nêu tên + mã ca. Thu ngân nhập tiền đầu ca theo Mode of Payment khi mở ca (`docs/rules/roles.md` §2b).
 
+- **Vòng đời đơn theo vai trò** (thay đổi hành vi, `docs/rules/roles.md` §2f): sửa tay trạng thái pha chế trên Desk / REST bị chặn (trừ System Manager /
+  Administrator, có Comment); "Xử lý đơn": "Chưa làm" chỉ sang "Không thực hiện được", "Khách không nhận" chỉ từ "Đã làm", thu ngân chỉ đơn của ca mình;
+  hủy nháp: người tạo / chủ ca, nháp ca cũ chỉ quản lý; thu ngân chỉ trả đơn của ca mình; 7 API kiểm chi nhánh của đơn; lý do hủy thêm "Nhập sai đơn đã thanh
+  toán"; POS Invoice Merge Log: bỏ Create / Submit của CASHIER.
+
+### Security
+- `sepay.generate_qr_for_invoice` không còn `@frappe.whitelist` (trước đây mọi user đăng nhập gọi thẳng được); `pos_api.generate_qr` kiểm role + chi nhánh.
+- Nút "Cancel" chuẩn của ERPNext trên POS Invoice đã thanh toán bị chặn ở server (`before_cancel`) cho mọi user.
+
 ### Added
+- `pos_api.cancel_paid_order` + nút "Hủy đơn đã thanh toán" (màn Đơn hàng + Desk): POS MANAGER khi bếp "Chưa làm" + đơn của ca đang mở; System Manager /
+  Administrator bỏ qua điều kiện; lý do bắt buộc, ghi `custom_cancel_reason` + Comment.
+- Lệnh chỉ đọc `mypos.selfcheck.kitchen_anomalies.list_kitchen_anomalies` (đơn có trạng thái pha chế bất thường).
+- Selfcheck `invoice_lifecycle_check` (gồm đóng ca thật bằng thu ngân / quản lý) → 39 test.
 - Selfcheck chỉ đọc `menu_perm_check` → 38 test.
 
 ### Upgrade
 - `bench --site <site> migrate` → `bench --site <site> clear-cache` → khởi động lại bench (roles.py đổi).
+- Vòng đời đơn: `bench --site <site> migrate` (áp `PERMS_REVOKE` Merge Log) → `clear-cache` (`hooks.py` thêm `before_update_after_submit`,
+  `before_cancel`) → `npm run build` + `bench build --app mypos` → khởi động lại bench. Không có patch schema.
 - Mở ca trước khi bán: `npm run build` (trong `pos/`) → `bench build --app mypos` → khởi động lại bench. Không cần migrate. Sau nâng cấp, mỗi
   thu ngân / quản lý phải tự mở ca (POS Opening Entry) trước khi tạo đơn ở `/pos`.
 

@@ -35,9 +35,55 @@ def source_auto_pos():
 
 
 REASON_OTHER = "Khác"
-MANUAL_REASONS = ("Khách đổi ý", "Đặt nhầm", "Khách không lấy", REASON_OTHER)
+REASON_PAID_WRONG = "Nhập sai đơn đã thanh toán"
+# Một danh sách cho hủy nháp và hủy đơn đã thanh toán (2026-12-07); "Khác" bắt buộc ghi chú. Giao diện: Orders.tsx, pos_invoice.js.
+MANUAL_REASONS = ("Khách đổi ý", "Đặt nhầm", "Khách không lấy", REASON_PAID_WRONG, REASON_OTHER)
 REASON_LEGACY = "Không ghi lý do (giao diện cũ)"
 REASON_QR_EXPIRED = "QR hết hạn không thanh toán"
+SOURCE_MANUAL_PAID = "Thủ công (đã thanh toán)"
+
+# Hủy đơn đã thanh toán (docstatus 1 -> 2) chỉ qua pos_api.cancel_paid_order: hàm đó đặt doc.flags[CANCEL_REASON_FLAG] = lý do
+# (flags chỉ code server đặt được). Desk "Cancel" / REST / API khác -> before_cancel chặn (guard_paid_cancel).
+CANCEL_REASON_FLAG = "mypos_cancel_reason"
+PAID_CANCEL_GUARD_MSG = _(
+	"Hủy đơn đã thanh toán chỉ làm bằng nút \"Hủy đơn đã thanh toán\" của MYPOS (bắt buộc lý do; quản lý: bếp còn \"Chưa làm\", "
+	"đơn của ca đang mở). Các trường hợp khác dùng \"Trả đơn\"."
+)
+
+
+def validate_manual_reason(reason, note=None):
+	"""Lý do hủy tay: thuộc MANUAL_REASONS; "Khác" bắt buộc ghi chú. Trả lý do đã chuẩn hóa."""
+	reason = str(reason or "").strip()
+	if reason not in MANUAL_REASONS:
+		frappe.throw(_("Chọn lý do hủy đơn: {0}.").format(", ".join(MANUAL_REASONS)))
+	if reason == REASON_OTHER and not (note or "").strip():
+		frappe.throw(_("Lý do \"Khác\": nhập ghi chú."))
+	return reason
+
+
+def guard_paid_cancel(doc):
+	"""before_cancel của POS Invoice (đơn bán đã submit): chỉ cho khi có lý do do cancel_paid_order đặt; ghi lý do lên đơn.
+
+	Chứng từ trả (is_return) không qua đây (giữ quyền Cancel chuẩn, xử lý ở pos_invoice_hooks.on_cancel)."""
+	if cint(doc.get("is_return")):
+		return
+	text = (doc.flags.get(CANCEL_REASON_FLAG) or "").strip()
+	if not text:
+		frappe.throw(PAID_CANCEL_GUARD_MSG, frappe.PermissionError)
+	doc.custom_cancel_reason = text
+
+
+def log_paid_cancel(doc):
+	"""on_cancel: Comment ai hủy, lúc nào, lý do, trạng thái pha chế lúc hủy."""
+	text = (doc.flags.get(CANCEL_REASON_FLAG) or "").strip()
+	if cint(doc.get("is_return")) or not text:
+		return
+	doc.add_comment(
+		"Info",
+		_("Hủy đơn đã thanh toán: {0}. Trạng thái pha chế lúc hủy: {1}. Bởi {2} lúc {3}.").format(
+			text, doc.get("custom_kitchen_status") or _("(trống)"), frappe.session.user, now_datetime()
+		),
+	)
 
 CLOSING_LIST_LIMIT = 10  # số mã đơn liệt kê trong thông báo chặn đóng ca
 

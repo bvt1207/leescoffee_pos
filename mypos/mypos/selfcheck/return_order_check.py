@@ -55,6 +55,7 @@ def check_return_order():
 			c = frappe.get_doc("POS Closing Entry", ce_name)
 			if c.docstatus == 1:
 				c.flags.ignore_permissions = True
+				c.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 				c.cancel()
 			for lg in logs:
 				for si in (lg.consolidated_invoice, lg.consolidated_credit_note):
@@ -270,6 +271,7 @@ def check_return_order():
 		ok("R5 'Không thực hiện được' trả được, giữ trạng thái kết thúc", round(res["refund"]) == 35000
 			and doc(n5).custom_kitchen_status == "Không thực hiện được" and doc(n5).custom_return_state == R.RETURN_STATE_FULL)
 		n5b = paid(A, [L(TS)])
+		as_user(mgr_a, P.set_kitchen_status, n5b, "Đã làm")  # "Khách không nhận" chỉ từ "Đã làm" (2026-12-07)
 		as_user(mgr_a, P.resolve_open_order, n5b, "Khách không nhận", "ZZTEST")
 		frappe.db.commit()
 		ok("R5 'Khách không nhận' bị chặn", as_user(mgr_a, RA.get_return_options, n5b)["mode"] == "blocked")
@@ -345,15 +347,21 @@ def check_return_order():
 		b2, _m2 = fails(kitchen, RA.return_order, n9, [{"row": rows_of(n9)[CF], "qty": 1}], "x", frappe.generate_hash(length=24),
 			exc=frappe.PermissionError)
 		ok("R10 pha chế (POS KITCHEN) không xem / không trả được", b1 and b2)
+		# 2026-12-07 (quyết định Q10): chỉ chủ ca + quản lý trả được. Ca quán A là của Administrator -> `cashier` (cùng chi nhánh,
+		# không phải chủ ca) bị chặn; thu ngân trả đơn ca CỦA MÌNH: R17 (cashier_b, ca quán B).
 		det = as_user(cashier, P.get_order_detail, n9)
-		ok("R10 chi tiết đơn của thu ngân: can_return = true", det["can_return"], str(det.get("return_block_reason")))
+		ok("R10 thu ngân không phải chủ ca: chi tiết đơn can_return = false, lý do nêu chủ ca",
+			not det["can_return"] and "chủ ca" in (det.get("return_block_reason") or ""), str(det.get("return_block_reason")))
 		n10 = paid(A, [L(CF, 2)])
 		bad, msg = fails(cashier, RA.return_order, n10, [{"row": rows_of(n10)[CF], "qty": 1}], "   ", frappe.generate_hash(length=24))
 		ok("R10 thu ngân: thiếu lý do -> bị từ chối", bad, msg)
-		res = ret(cashier, n10, {CF: 1})
+		bad, msg = fails(cashier, RA.return_order, n10, [{"row": rows_of(n10)[CF], "qty": 1}], "x", frappe.generate_hash(length=24),
+			exc=frappe.PermissionError)
+		ok("R10 thu ngân không phải chủ ca trả đơn ca người khác -> PermissionError", bad, msg)
+		res = ret(mgr_a, n10, {CF: 1})
 		rd = doc(res["return_name"])
-		ok("R10 thu ngân trả được đơn trong ca của mình: Cash âm, người trả = thu ngân, owner = thu ngân của ca",
-			round(res["refund"]) == 30000 and rd.custom_return_by == cashier and rd.owner == "Administrator"
+		ok("R10 quản lý trả được đơn của ca đang mở: Cash âm, người trả = quản lý, owner = thu ngân của ca",
+			round(res["refund"]) == 30000 and rd.custom_return_by == mgr_a and rd.owner == "Administrator"
 			and frappe.db.get_value("Mode of Payment", rd.payments[0].mode_of_payment, "type") == "Cash" and rd.custom_return_at,
 			f"{res} / {rd.custom_return_by} / {rd.owner}")
 		res = ret(sysmgr, n10, {CF: 1})
@@ -361,11 +369,14 @@ def check_return_order():
 
 		# R11 ca (quản lý và thu ngân)
 		frappe.db.set_value("POS Opening Entry", A["opening"], "status", "Closed", update_modified=False)
-		blocked_no_shift = all(as_user(u, RA.get_return_options, n9)["mode"] == "blocked" for u in (mgr_a, cashier))
-		bad_ns, _m = fails(cashier, RA.return_order, n9, [{"row": rows_of(n9)[CF], "qty": 1}], "x", frappe.generate_hash(length=24))
+		# Thu ngân không phải chủ ca bị chặn sớm hơn (PermissionError, Q10) -> chấp nhận cả hai loại lỗi.
+		blocked_no_shift = as_user(mgr_a, RA.get_return_options, n9)["mode"] == "blocked"
+		bad_ns, _m = fails(cashier, RA.return_order, n9, [{"row": rows_of(n9)[CF], "qty": 1}], "x", frappe.generate_hash(length=24),
+			exc=(frappe.ValidationError, frappe.PermissionError))
 		frappe.db.set_value("POS Opening Entry", A["opening"], "status", "Open", update_modified=False)
 		frappe.db.set_value("POS Invoice", n9, "owner", cashier, update_modified=False)
-		blocked_other = all(as_user(u, RA.get_return_options, n9)["mode"] == "blocked" for u in (mgr_a, cashier))
+		blocked_other = as_user(mgr_a, RA.get_return_options, n9)["mode"] == "blocked" and fails(
+			cashier, RA.get_return_options, n9, exc=(frappe.ValidationError, frappe.PermissionError))[0]
 		frappe.db.set_value("POS Invoice", n9, "owner", "Administrator", update_modified=False)
 		frappe.db.commit()
 		ok("R11 không có ca mở -> chặn (quản lý + thu ngân, server từ chối); đơn không thuộc ca đang mở -> chặn",
@@ -468,7 +479,7 @@ def check_return_order():
 
 		# R19 tab "Đã trả" + trạng thái in phiếu trả (0.5.0)
 		n19 = paid(A, [L(CF, 2)])
-		res = ret(cashier, n19, {CF: 1})
+		res = ret(mgr_a, n19, {CF: 1})  # 2026-12-07: `cashier` không phải chủ ca -> quản lý trả (Q10)
 		rn = res.get("return_name")
 		ok("R19 return_order trả về mã chứng từ trả (để giao diện chuyển sang tab Đã trả)",
 			bool(rn) and doc(rn).is_return and doc(rn).return_against == n19, str(res))
@@ -480,7 +491,7 @@ def check_return_order():
 			rn in names_ret and n19 not in names_ret and all_returns and rn not in paid_names and n19 in paid_names)
 		row = next((o for o in returned_rows if o["name"] == rn), {})
 		ok("R19 thẻ chứng từ trả: đơn gốc, tiền hoàn âm, người trả, giờ trả, Chưa in",
-			row.get("return_against") == n19 and round(flt(row.get("amount"))) == -30000 and row.get("custom_return_by") == cashier
+			row.get("return_against") == n19 and round(flt(row.get("amount"))) == -30000 and row.get("custom_return_by") == mgr_a
 			and row.get("return_by_name") and row.get("custom_return_at") and not cint(row.get("custom_receipt_printed")), str(row))
 		summ = as_user(cashier, P.get_orders_summary)
 		shift_pack = as_user(cashier, P.get_orders_shift)
@@ -490,7 +501,7 @@ def check_return_order():
 		dr = as_user(cashier, P.get_order_detail, rn)
 		ok("R19 chi tiết chứng từ trả: món đã trả, tiền hoàn, lý do, người / giờ, đơn tham chiếu, Chưa in",
 			dr["is_return"] and dr["return_against"] == n19 and len(dr["items"]) == 1 and abs(dr["items"][0]["qty"]) == 1
-			and dr["return_reason"] and dr["return_by"] == cashier and dr["return_at"] and not dr["receipt_printed"], str(dr.get("items")))
+			and dr["return_reason"] and dr["return_by"] == mgr_a and dr["return_at"] and not dr["receipt_printed"], str(dr.get("items")))
 		bad_k, _m = fails(kitchen, RA.mark_return_printed, rn, exc=frappe.PermissionError)
 		bad_b, _m = fails(cashier_b, RA.mark_return_printed, rn, exc=frappe.DoesNotExistError)
 		bad_o, _m = fails(cashier, RA.mark_return_printed, n19)
@@ -516,7 +527,8 @@ def check_return_order():
 		ret(mgr_b, nb2, {fxb["codes"]["STK"]: 1})
 		for n in (nb, nb2):
 			if doc(n).custom_kitchen_status in ("Chưa làm", "Đã làm"):
-				P._resolve_open_order(n, "Đã hoàn thành", "ZZTEST")
+				# 2026-12-07: "Chưa làm" chỉ sang "Không thực hiện được"; "Đã làm" -> "Đã hoàn thành".
+				P._resolve_open_order(n, "Đã hoàn thành" if doc(n).custom_kitchen_status == "Đã làm" else "Không thực hiện được", "ZZTEST")
 		frappe.db.commit()
 		from erpnext.accounts.doctype.pos_closing_entry.pos_closing_entry import make_closing_entry_from_opening
 

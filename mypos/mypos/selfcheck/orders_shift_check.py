@@ -225,6 +225,7 @@ def check_orders_shift(item_code=None, mode_of_payment=None, branch_name=None, p
 							frappe.db.set_value("POS Invoice", n, "status", "Paid", update_modified=False)
 						doc = frappe.get_doc("POS Invoice", n)
 						if doc.docstatus == 1:
+							doc.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 							doc.cancel()
 						frappe.delete_doc("POS Invoice", n, force=1, ignore_permissions=True)
 

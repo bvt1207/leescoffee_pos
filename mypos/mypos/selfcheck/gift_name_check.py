@@ -195,6 +195,7 @@ def check_gift_names():
 				def _drop(n=n):
 					d = frappe.get_doc("POS Invoice", n)
 					if d.docstatus == 1:
+						d.flags.mypos_cancel_reason = "ZZTEST dọn dữ liệu thử"  # hủy đơn đã thanh toán cần lý do (2026-12-07)
 						d.cancel()
 					frappe.delete_doc("POS Invoice", n, force=1, ignore_permissions=True)
 
