@@ -299,6 +299,11 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       bỏ quyền role `Manager`, `Sales User` (JSON + `roles.py::PERMS_DROP_ROLES` xóa Custom DocPerm khi migrate); selfcheck `menu_perm_check` (38 test);
       báo cáo `docs/checklist_phan_quyen_khoa_luan.xlsx` (checklist gồm web đặt món QR, ma trận phân quyền). **Đã test Pass** (2026-12-06, Van báo Pass
       38/38; `91863fa`). Rule: `mypos/docs/rules/roles.md` §1, §3
+- [x] mypos (vẫn 0.5.0) — mở ca trước, rồi mới tạo đơn: bỏ tự mở ca (`_ensure_opening_entry`), thêm `pos_api._require_open_shift` (chỉ đọc, ca theo
+      user, quản lý không bán trong ca thu ngân); thu ngân nhập tiền đầu ca theo Mode of Payment trên Desk; ca mở từ ngày trước: chưa chốt (ERPNext 16.61
+      tự chặn "Outdated"); selfcheck `shift_owner_check` / `payment_mode_check` / `walk_in_customer_check` thêm mục (vẫn 38 test); checklist khóa luận
+      dòng 13 (CheckList B17, H17). **Đã test Pass** (2026-12-07, Van báo Pass). Rule: `mypos/docs/rules/roles.md` §2b.
+      Tồn đọng: form mở / đóng ca trong máy POS (`/pos`); thông báo tiếng Việt cho ca "Outdated".
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
