@@ -64,7 +64,7 @@ Nguyên tắc không được vi phạm:
   chỉ đọc); thu ngân mở ca trên Desk, nhập tiền đầu ca theo Mode of Payment; ca theo user (quản lý không bán trong ca thu ngân). Ca mở từ ngày
   trước: app không ràng buộc thêm, ERPNext 16.61 tự chặn ("Outdated"). Form mở / đóng ca trong `/pos`: tồn đọng (`docs/rules/roles.md` §2b).
   Selfcheck vẫn 38 test (thêm mục trong `shift_owner_check`, `payment_mode_check`). Nâng cấp: `npm run build` + `bench build --app mypos` + restart.
-- 2026-12-07 (vẫn 0.5.0, selfcheck 39/39 PASS trên bench DEV, chờ Van test tay): **vòng đời đơn theo vai trò** (`docs/rules/roles.md` §2f, quy tắc ở
+- 2026-12-07 (vẫn 0.5.0, Van báo Pass / duyệt; selfcheck 39/39 PASS trên bench DEV, `33a22e9`): **vòng đời đơn theo vai trò** (`docs/rules/roles.md` §2f, quy tắc ở
   `pos_invoice_hooks/order_rules.py`): trạng thái pha chế chỉ đổi qua API (sửa tay Desk / REST bị chặn, System Manager / Administrator sửa được + Comment);
   kết thúc đơn dở theo trạng thái (Chưa làm → chỉ Không thực hiện được), thu ngân chỉ đơn ca mình; hủy nháp: người tạo / chủ ca, ca cũ chỉ quản lý;
   hủy đơn đã thanh toán chỉ qua `cancel_paid_order` (POS MANAGER khi Chưa làm + ca đang mở; quản trị bỏ qua điều kiện; lý do bắt buộc; Cancel chuẩn bị

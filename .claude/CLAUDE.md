@@ -304,6 +304,14 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       tự chặn "Outdated"); selfcheck `shift_owner_check` / `payment_mode_check` / `walk_in_customer_check` thêm mục (vẫn 38 test); checklist khóa luận
       dòng 13 (CheckList B17, H17). **Đã test Pass** (2026-12-07, Van báo Pass). Rule: `mypos/docs/rules/roles.md` §2b.
       Tồn đọng: form mở / đóng ca trong máy POS (`/pos`); thông báo tiếng Việt cho ca "Outdated".
+- [x] mypos (vẫn 0.5.0) — vòng đời đơn theo vai trò (`mypos/mypos/mypos/doctype/pos_invoice_hooks/order_rules.py`): sửa tay trạng thái pha chế trên
+      Desk / REST bị chặn (System Manager / Administrator được, có Comment); "Xử lý đơn": Chưa làm → chỉ Không thực hiện được, Khách không nhận chỉ từ
+      Đã làm, thu ngân chỉ đơn ca mình; hủy nháp: người tạo / chủ ca, ca cũ chỉ quản lý; `cancel_paid_order` (POS MANAGER khi Chưa làm + ca đang mở,
+      quản trị bỏ qua điều kiện, lý do bắt buộc; Cancel chuẩn bị chặn); trả hàng chỉ chủ ca + quản lý; 7 API kiểm chi nhánh; `sepay.generate_qr_for_invoice`
+      bỏ whitelist; bỏ Create / Submit POS Invoice Merge Log của CASHIER (đã kiểm bằng đóng ca thật). POS Invoice / Sales Invoice giữ Create / Submit:
+      đóng ca + trả hàng cần (đã thử bỏ, lỗi thật — rủi ro đã biết). Selfcheck `invoice_lifecycle_check` (39 test), lệnh chỉ đọc `kitchen_anomalies`;
+      checklist khóa luận CheckList + Phân quyền. **Đã test Pass** (2026-12-07, selfcheck 39/39 + Van duyệt; `33a22e9`). Rule: `mypos/docs/rules/roles.md` §2f.
+      Tồn đọng: API đóng ca / trả hàng chạy quyền cao (để thu hẹp quyền Desk); hoàn chuyển khoản làm tay; đóng ca ≥ 10 đơn (job nền) chưa kiểm quyền.
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 

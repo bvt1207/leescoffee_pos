@@ -169,7 +169,7 @@ Nguồn sự thật là `PERMS` trong patch; sửa bảng này thì sửa cả p
 - Phân chi nhánh trên Desk: User Permission `Allow = POS Profile` cho từng manager (cấu hình, không code). [Inference, đọc mã] /pos dùng
   `get_all` / `qb` nên không bị User Permission ảnh hưởng.
 
-### 2f. Vòng đời đơn theo vai trò (2026-12-07) — selfcheck 39/39 PASS trên bench DEV (Claude chạy), chờ Van test tay
+### 2f. Vòng đời đơn theo vai trò (2026-12-07) — ĐÃ TEST PASS trên bench DEV (selfcheck 39/39 + Van duyệt 2026-12-07, `33a22e9`)
 
 Quyết định chủ dự án (2026-12-07). Quy tắc theo vai trò ở MỘT nơi: `doctype/pos_invoice_hooks/order_rules.py` (hàm `*_block` trả lý do tiếng Việt;
 server throw, `get_order_detail` trả cờ cho giao diện). Kiểm tra: `selfcheck/invoice_lifecycle_check.py` (L1–L13, mỗi mục một case chặn + một case hợp lệ).
