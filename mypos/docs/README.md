@@ -21,12 +21,12 @@ mypos/                      gốc app (gốc repo GitHub)
     ├── setup/              install.py (after_install, after_migrate), roles.py (PERMS: nguồn chuẩn quyền)
     ├── fixtures/           custom_field.json, property_setter.json, role.json
     ├── dock/mypos/         Dock "mypos" (rail trái Desk, Frappe 16.61; thay Desktop Icon đã bỏ ở 0.3.1)
-    ├── public/             js/ (form Desk), images/, pos/ + order/ (output build, không commit)
+    ├── public/             js/ (form Desk: pos_invoice, pos_opening_entry, pos_closing_entry, …), images/, pos/ + order/ (output build, không commit)
     ├── www/                pos.html/.py (/pos/*), mypos_order.html/.py (/order/<token>)
-    ├── selfcheck/          script tự kiểm (docs/testing.md)
+    ├── selfcheck/          script tự kiểm (docs/testing.md; chaos_*.py: test "phá", chạy riêng)
     └── mypos/              module "MYPOS"
         ├── api/            pos_api, customer_order_api, customer_display_api, order_status_api
-        ├── doctype/        DocType MYPOS * + package hook (pos_invoice_hooks, pos_shift_hooks, pos_profile_hooks, purchase_hooks, sepay, branch_config)
+        ├── doctype/        DocType MYPOS * + package hook (pos_invoice_hooks, pos_shift_hooks, pos_profile_hooks, purchase_hooks, sepay (+ payment_adjust: thu bù / hoàn của ca), branch_config)
         ├── workspace/      4 workspace theo vai trò
         ├── report/         POS Shift Report, Branch Stock Projected Qty (0.4.0, docs/rules/reports.md)
         └── sidebar/mypos/  Sidebar "MYPOS" (trùng tên module)
