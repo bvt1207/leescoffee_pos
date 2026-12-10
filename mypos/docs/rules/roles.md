@@ -126,6 +126,10 @@ Nguồn sự thật là `PERMS` trong patch; sửa bảng này thì sửa cả p
   /pos, QR, `validate_pos_opening_entry` của ERPNext dùng `get_all` → không ảnh hưởng; gộp hóa đơn khi đóng ca không đổi.
 - Rủi ro: POS Profile chưa khai Applicable for Users → không ai mở được ca; MANAGER bán ở /pos phải có trong danh sách và tự mở ca của
   mình trên Desk; thu ngân quên mở ca đầu ngày → /pos chặn tạo đơn (thông báo hướng dẫn mở ca).
+- **Một thu ngân chỉ có MỘT ca Open** (ERPNext chặn: "Cashier is currently assigned to another POS"), cùng quy tắc MYPOS mỗi POS Profile
+  (chi nhánh) một ca Open. Muốn chạy **3 chi nhánh cùng lúc cần 3 tài khoản thu ngân khác nhau** (mỗi tài khoản thuộc Applicable for Users của
+  chi nhánh mình). Không sửa code (2026-12-10); khóa hành vi bằng `mypos/selfcheck/chaos_branches.py` A3b1. Thông báo hiện là tiếng Anh của
+  ERPNext (A3b2, chờ quyết định).
 - Kiểm tra: `mypos/selfcheck/shift_owner_check.py` (`check_shift_owner(...)`, profile + user tạm, rollback).
 
 ### 2c. Đóng ca khi còn Draft, hủy đơn có lý do — ĐÃ TEST PASS trên bench DEV (`c892469`; đổi cách hủy 2026-11-23, `0553fd2`)

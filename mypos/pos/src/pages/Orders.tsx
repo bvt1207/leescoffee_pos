@@ -516,6 +516,14 @@ export default function Orders() {
 										<ChannelChip channel={o.order_channel} />
 										{o.buzzer_number ? <span className="pos-tag">Bàn #{o.buzzer_number}</span> : null}
 										{o.payment_status === "Đang chờ" ? <span className="pos-tag pos-tag--warn">Chờ QR</span> : null}
+										{o.payment_review ? (
+											<span
+												className="pos-tag pos-tag--warn"
+												title={`Đã nhận ${formatMoney(o.payment_review.received, o.currency)} / cần ${formatMoney(o.payment_review.expected, o.currency)}`}
+											>
+												{o.payment_review.label}
+											</span>
+										) : null}
 										{o.custom_kitchen_status ? <span className="pos-status__badge">{o.custom_kitchen_status}</span> : null}
 										{o.status === "Consolidated" ? <span className="pos-tag">Đã đóng ca</span> : null}
 										{o.custom_return_state ? (
@@ -760,6 +768,22 @@ export default function Orders() {
 
 							{detail.custom_kitchen_status ? (
 								<div className="pos-order-detail__kitchen">Bếp: {detail.custom_kitchen_status}</div>
+							) : null}
+
+							{isDraft && detail.payment_review ? (
+								<div className="pos-order-detail__review" role="alert">
+									<strong>{detail.payment_review.label}</strong>
+									{": đã nhận chuyển khoản "}
+									<strong>{formatMoney(detail.payment_review.received, detail.currency)}</strong>
+									{" / cần "}
+									{formatMoney(detail.payment_review.expected, detail.currency)}
+									{detail.payment_review.kind === "closed_shift"
+										? " (ca của người tạo đơn đã đóng)"
+										: Math.abs(detail.payment_review.diff) < 0.01
+											? ` (đủ qua ${detail.payment_review.count} lần chuyển)`
+											: ` (${detail.payment_review.diff < 0 ? "thiếu" : "dư"} ${formatMoney(Math.abs(detail.payment_review.diff), detail.currency)})`}
+									{". Đơn chưa được xác nhận, đã báo quản lý xử lý."}
+								</div>
 							) : null}
 
 							{isDraft && detailAutoCancel ? (

@@ -6,6 +6,13 @@
 ## [Unreleased]
 
 ### Changed
+- **Webhook SePay — tiền về nhưng không tự xác nhận** (thay đổi hành vi, `docs/rules/sepay.md` §3d): đơn Draft mà ca của người tạo đã đóng → giữ nháp,
+  gắn "Tiền về sau đóng ca" (không submit, không đổi owner); số tiền lệch (thiếu / dư) → giữ nháp, ghi số tiền thực nhận. Cả hai: ghi vào
+  `sepay_payment_log`, Comment, báo quản lý, trả `needs_review` (trước: ném lỗi, SePay gửi lại, đơn không có dấu vết; đơn submit trong ca người khác
+  thành mồ côi khi đóng ca). Job tự hủy bỏ qua các đơn này. Màn Đơn hàng hiện số tiền nhận (`payment_review`). Đóng ca: cảnh báo (không chặn) khi còn
+  đơn QR quá hạn chưa hủy / đơn có tiền về cần xử lý. Nâng cấp: restart + `npm run build` + `bench build --app mypos` (không cần migrate).
+- Selfcheck "phá" hệ thống `mypos/selfcheck/chaos_*.py` (4 nhóm: nhiều chi nhánh, QR khách, SePay, quyền & dữ liệu) + `chaos_common.py`; chạy riêng,
+  không nằm trong `check_everything`.
 - Chỉ dùng 3 role `POS CASHIER` / `POS KITCHEN` / `POS MANAGER`, không gán role ERPNext đính kèm; user POS MANAGER tick Allow Modules Stock, Buying,
   Accounting, MYPOS (`docs/rules/roles.md` §1, `docs/install.md`).
 - MYPOS Menu / MYPOS Menu Item: bỏ quyền role `Manager`, `Sales User` khỏi DocPerm (JSON); `mypos/setup/roles.py::PERMS_DROP_ROLES` xóa 2 dòng Custom

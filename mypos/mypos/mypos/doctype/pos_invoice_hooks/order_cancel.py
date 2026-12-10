@@ -23,6 +23,8 @@ QR_CLEANUP_GRACE_MINUTES = 5  # đệm cho webhook chuyển khoản trễ trư�
 POS_DRAFT_AUTO_CANCEL_MINUTES = 120  # Draft kênh khác QR tự hủy sau khoảng này
 
 CHANNEL_QR = "QR"
+# Trùng sepay.REVIEW_LOG_MARKER (không import sepay ở đây: tránh vòng import). Chuỗi có trong sepay_payment_log khi tiền về cần xử lý.
+REVIEW_LOG_MARKER = '"review": '
 
 SOURCE_MANUAL = "Thủ công"
 SOURCE_AUTO_QR = "Tự động (QR hết hạn)"
@@ -177,6 +179,38 @@ def closing_blockers(pos_profile):
 	return [r.name for r in rows if r.order_channel != CHANNEL_QR or get_datetime(r.creation) >= since_qr]
 
 
+def closing_warnings(pos_profile):
+	"""Đơn Draft KHÔNG chặn đóng ca nhưng cần lưu ý (2026-12-10, docs/rules/sepay.md §3d): đơn QR đã quá hạn thanh toán nhưng
+	webhook còn nhận (QR_CLEANUP_GRACE_MINUTES, chưa bị job hủy) + đơn đã có tiền chuyển khoản về cần quản lý xử lý.
+	-> {"qr_waiting": [mã], "money_review": [mã]}."""
+	if not pos_profile:
+		return {"qr_waiting": [], "money_review": []}
+	blocked = set(closing_blockers(pos_profile))
+	rows = frappe.get_all(
+		"POS Invoice",
+		filters={"pos_profile": pos_profile, "docstatus": 0, "is_return": 0},
+		fields=["name", "order_channel", "sepay_payment_log"],
+		order_by="creation asc",
+		limit=1000,
+	)
+	review = [r.name for r in rows if REVIEW_LOG_MARKER in (r.sepay_payment_log or "")]
+	waiting = [r.name for r in rows if r.order_channel == CHANNEL_QR and r.name not in blocked and r.name not in review]
+	return {"qr_waiting": waiting, "money_review": review}
+
+
+def closing_warning_message(warn):
+	parts = []
+	if warn.get("qr_waiting"):
+		names = warn["qr_waiting"]
+		parts.append(_("{0} đơn QR đã hết hạn thanh toán nhưng chưa hủy: {1}. Nếu tiền chuyển khoản về sau khi đóng ca, đơn được giữ nháp, "
+			"gắn \"Tiền về sau đóng ca\" và báo quản lý xử lý tay.").format(len(names), ", ".join(names[:CLOSING_LIST_LIMIT])))
+	if warn.get("money_review"):
+		names = warn["money_review"]
+		parts.append(_("{0} đơn nháp đã có tiền chuyển khoản về cần quản lý xử lý (lệch số tiền / về sau đóng ca): {1}.").format(
+			len(names), ", ".join(names[:CLOSING_LIST_LIMIT])))
+	return "<br>".join(parts)
+
+
 def closing_block_message(names):
 	shown = ", ".join(names[:CLOSING_LIST_LIMIT])
 	more = len(names) - CLOSING_LIST_LIMIT
@@ -192,15 +226,18 @@ def closing_block_message(names):
 def _stale_drafts(qr, older_than_minutes):
 	cutoff = add_to_date(now_datetime(), minutes=-cint(older_than_minutes))
 	channel_cond = "IFNULL(`order_channel`, '') = %(qr)s" if qr else "IFNULL(`order_channel`, '') != %(qr)s"
+	# Đơn đã có tiền chuyển khoản về nhưng chưa tự xác nhận (ca đã đóng / số tiền lệch, sepay.REVIEW_LOG_MARKER, 2026-12-10):
+	# KHÔNG tự hủy — quản lý xử lý tay.
 	return frappe.db.sql(
 		f"""
 		SELECT `name` FROM `tabPOS Invoice`
 		WHERE `docstatus` = 0 AND IFNULL(`is_return`, 0) = 0 AND {channel_cond}
 		  AND `creation` < %(cutoff)s AND IFNULL(`payment_status`, '') != 'Đã thanh toán'
+		  AND IFNULL(`sepay_payment_log`, '') NOT LIKE %(review)s
 		ORDER BY `creation` ASC
 		LIMIT 500
 		""",
-		{"qr": CHANNEL_QR, "cutoff": cutoff},
+		{"qr": CHANNEL_QR, "cutoff": cutoff, "review": f"%{REVIEW_LOG_MARKER}%"},
 		pluck=True,
 	)
 

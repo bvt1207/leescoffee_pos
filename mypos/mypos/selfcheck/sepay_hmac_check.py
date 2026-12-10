@@ -14,7 +14,8 @@ def check_sepay_hmac():
 	     đã ký -> chữ ký đúng được chấp nhận, đơn Paid
 	  H7 phát lại đúng request đã xử lý thành công (sau commit) -> 403 "phát lại", đơn không đổi; request ký mới cùng giao dịch
 	     -> already_processed
-	  H8 request hợp lệ nhưng xử lý lỗi (sai số tiền) + rollback -> gửi lại đúng request đó KHÔNG bị coi là phát lại
+	  H8 request hợp lệ nhưng xử lý lỗi (đơn nháp payment_status "Hủy"; 2026-12-10: sai số tiền không còn là lỗi mà được ghi nhận
+	     để quản lý xử lý, docs/rules/sepay.md §3d) + rollback -> gửi lại đúng request đó KHÔNG bị coi là phát lại
 	Dọn: drop quán thử; xóa khóa chống phát lại trong Redis của các chữ ký đã dùng.
 	"""
 	import json
@@ -164,16 +165,17 @@ def check_sepay_hmac():
 
 		print("== H8. Lỗi xử lý + rollback -> gửi lại không bị coi là phát lại ==")
 		inv2, code2, amount2 = qr_draft()
+		frappe.db.set_value("POS Invoice", inv2, "payment_status", "Hủy", update_modified=False)
 		frappe.db.commit()
-		bad_env = webhook_environ({"content": code2, "transferAmount": amount2 + 1, "id": tid + "-2", "transferType": "in",
+		bad_env = webhook_environ({"content": code2, "transferAmount": amount2, "id": tid + "-2", "transferType": "in",
 			"gateway": "TEST"}, secret)
 		_r, e1, _q = call(dict(bad_env))
 		frappe.db.rollback()
 		_r, e2, _q = call(dict(bad_env))
 		frappe.db.rollback()
-		ok("H8a Lần 1 lỗi sai số tiền (không phải 403)", e1 is not None and not isinstance(e1, frappe.PermissionError),
+		ok("H8a Lần 1 lỗi xử lý (không phải 403)", e1 is not None and not isinstance(e1, frappe.PermissionError),
 			f"({type(e1).__name__ if e1 else 'KHÔNG lỗi'})")
-		ok("H8b Gửi lại sau rollback -> vẫn xử lý (lỗi số tiền), không bị 403 phát lại",
+		ok("H8b Gửi lại sau rollback -> vẫn xử lý (lỗi xử lý), không bị 403 phát lại",
 			e2 is not None and not isinstance(e2, frappe.PermissionError), f"({type(e2).__name__ if e2 else 'KHÔNG lỗi'}: {str(e2)[:80]})")
 		ok("H8c Đơn 2 vẫn Draft", status(inv2).docstatus == 0)
 	except Exception:  # noqa: BLE001

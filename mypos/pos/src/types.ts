@@ -144,6 +144,22 @@ export interface MenuGroup {
 	items: MenuItem[];
 }
 
+/** Tiền chuyển khoản về nhưng KHÔNG tự xác nhận (2026-12-10): số tiền lệch hoặc về sau khi ca của người tạo đơn đã đóng.
+ * Đơn giữ nháp; quản lý xử lý tay. Server tính từ sepay_payment_log. */
+export interface PaymentReview {
+	kind: "amount_mismatch" | "closed_shift";
+	/** "Chuyển thiếu" | "Chuyển dư" | "Tiền về sau đóng ca" */
+	label: string;
+	/** Tổng tiền đã nhận (các giao dịch cần xử lý). */
+	received: number;
+	expected: number;
+	/** received - expected (âm = thiếu, dương = dư). */
+	diff: number;
+	count: number;
+	transaction_id: string;
+	at: string;
+}
+
 export interface OrderSummary {
 	name: string;
 	customer: string;
@@ -175,6 +191,7 @@ export interface OrderSummary {
 	return_by_name?: string;
 	custom_return_at?: string;
 	custom_receipt_printed?: number;
+	payment_review?: PaymentReview | null;
 }
 
 export interface OrderItem {
@@ -281,6 +298,7 @@ export interface OrderDetail {
 	docstatus: number;
 	payment_status: string;
 	payment_code: string;
+	payment_review?: PaymentReview | null;
 	custom_kitchen_status: string;
 	buzzer: string;
 	buzzer_number: string | null;

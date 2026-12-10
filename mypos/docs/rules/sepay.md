@@ -95,7 +95,9 @@ Payload theo format SePay: `content`/`code`, `transferAmount`, `id`/`referenceCo
    (Lỗi 2026-11-14, LCNH-00279: nhánh cũ "id đã dùng ở đơn khác → already_processed" làm đơn Draft không được
    thanh toán; nhánh "payment_status = Đã thanh toán → already_processed" cũng đã bỏ cho Draft.)
    `payment_status == "Hủy"` → ném lỗi.
-6. Kiểm tra số tiền: `|transferAmount − (rounded_total or grand_total)| ≤ 0.01`, lệch → log + ném lỗi.
+6. **Ca của người tạo đơn đã đóng** (2026-12-10, §3d): không còn POS Opening Entry Open của `owner` trên POS Profile của đơn → KHÔNG submit,
+   ghi "Tiền về sau đóng ca" (§3d). Kiểm tra số tiền: `|transferAmount − (rounded_total or grand_total)| ≤ 0.01`; lệch (thiếu / dư) → KHÔNG
+   submit, ghi "Chuyển thiếu" / "Chuyển dư" (§3d) + Error Log "SePay POS Amount Mismatch". (Trước 2026-12-10: lệch → ném lỗi, đơn không có dấu vết.)
 7. Mode of Payment = mode **Bank** của POS Profile của đơn (`_set_bank_mode`, 2026-11-28; trước đây lấy từ `invoice.payments`).
    Đặt 1 dòng thanh toán với đúng số tiền. Profile thiếu mode Bank -> lỗi + Error Log (tiền đã về: đối soát tay).
 8. Set `transaction_ref = id/referenceCode` (`payment_status = "Đã thanh toán"` do hook `before_submit` ghi khi submit,
@@ -110,6 +112,31 @@ Payload theo format SePay: `content`/`code`, `transferAmount`, `id`/`referenceCo
    (kéo theo `on_submit` hook: kitchen status `Chưa làm`, buzzer `Đang dùng`).
 10. Trả `{success, message, invoice_name, payment_code, transaction_id, amount,
     mode_of_payment, invoice_status, docstatus, payment_status}`.
+
+### 3d. Tiền về nhưng KHÔNG tự xác nhận (2026-12-10, quyết định chủ dự án)
+
+Hai trường hợp, cùng một hàm `sepay._record_review_payment` (gọi SAU xác thực chữ ký, chỉ với đơn Draft):
+
+| Trường hợp | Điều kiện | Nhãn |
+|---|---|---|
+| Ca đã đóng | `owner` của đơn không còn ca Open trên POS Profile của đơn (`_owner_shift_open`) — kể cả khi người KHÁC đang mở ca | "Tiền về sau đóng ca" |
+| Lệch số tiền | ca còn mở, `|nhận − cần| > 0.01` (QR động theo đơn: chỉ tự xác nhận khi khớp đúng) | "Chuyển thiếu" / "Chuyển dư" / "Đủ tiền (chuyển nhiều lần)" |
+
+- Đơn giữ **Draft**, không submit, **không đổi owner** (ERPNext gom đơn khi đóng ca theo `owner == closing.user`: submit trong ca người khác làm đơn
+  mồ côi — lỗi thật đã kiểm bằng `chaos_sepay` C18d trước khi sửa).
+- Ghi vào `sepay_payment_log` (JSON có sẵn, không Custom Field mới, không cần migrate) một mục / giao dịch: `{"review": "closed_shift" |
+  "amount_mismatch", "expected", "diff", "transferAmount", "transaction_id", ...}`. Idempotent theo `transaction_id`. Comment trên đơn, Error Log
+  "SePay: tiền về cần xử lý (<kind>)", Notification Log cho quản lý của POS Profile (không có ai → mọi POS MANAGER), `change_feed.bump`.
+- Trả `{success: True, needs_review: True, message}` → SePay không gửi lại.
+- `sepay.payment_review_of(log)` → `{kind, label, received (TỔNG các giao dịch), expected, diff, count, transaction_id, at}`;
+  `pos_api.get_orders` (mỗi dòng) và `get_order_detail` (đơn Draft) trả khóa `payment_review` (không trả `sepay_payment_log`).
+  Màn Đơn hàng: thẻ đơn có nhãn cam, chi tiết đơn có khung "đã nhận X / cần Y (thiếu / dư Z)".
+- Job tự hủy (`order_cancel._stale_drafts`) **bỏ qua** đơn có mục `review` (chuỗi `REVIEW_LOG_MARKER`).
+- Đóng ca: KHÔNG chặn thêm; khi lưu phiếu đóng ca, cảnh báo (`order_cancel.closing_warnings`, msgprint) liệt kê đơn QR đã quá hạn chưa hủy (còn
+  nhận webhook trong `QR_CLEANUP_GRACE_MINUTES`) và đơn có tiền về cần xử lý. Đơn QR còn trong 15 phút vẫn chặn như cũ.
+- **Chưa làm (chờ chủ dự án quyết định):** ai được xác nhận thủ công đơn lệch / tiền về sau đóng ca, quy trình hoàn phần dư; hiện quản lý xử lý tay
+  ngoài MYPOS. Nút "Thu tiền mặt" ở màn Đơn hàng không bị khóa với đơn có `payment_review`.
+- Kiểm tra: `mypos/selfcheck/chaos_sepay.py` (C14a1–a11, C18a–e), `sepay_hmac_check` H8 (đổi sang lỗi `payment_status = "Hủy"`).
 
 **Webhook KHÔNG tạo Payment Entry**: đặt lại `payments` của invoice (1 dòng, đúng số tiền)
 rồi `save()` và `submit()` — dùng luồng `POS Invoice.payments` gốc của ERPNext.

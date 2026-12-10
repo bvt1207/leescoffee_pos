@@ -3433,3 +3433,15 @@ button.pos-cart-line__main:hover {
 	font-size: 13px;
 	color: var(--pos-text-muted);
 }
+
+/* Tiền chuyển khoản về cần xử lý (lệch số tiền / về sau đóng ca, 2026-12-10) */
+.pos-order-detail__review {
+	margin: 8px 0;
+	padding: 8px 12px;
+	border-radius: var(--pos-radius);
+	background: var(--pos-warning-soft);
+	color: var(--pos-text);
+	border-left: 4px solid var(--pos-warning);
+	font-size: 14px;
+	line-height: 1.45;
+}

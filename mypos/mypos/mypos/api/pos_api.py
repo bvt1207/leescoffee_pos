@@ -1455,6 +1455,8 @@ ORDER_LIST_FIELDS = (
 	"custom_return_by",
 	"custom_return_at",
 	"custom_receipt_printed",
+	# Tiền chuyển khoản về cần xử lý (2026-12-10): chỉ để tính `payment_review`, bỏ khỏi kết quả trả về (get_orders).
+	"sepay_payment_log",
 )
 
 
@@ -1590,8 +1592,12 @@ def get_orders(status="all", limit=50, scope="shift", from_date=None, to_date=No
 		.run(as_dict=True)
 	)
 
+	from ..doctype.sepay.sepay import payment_review_of
+
 	for order in orders:
 		order["amount"] = flt(order.get("rounded_total") or order.get("grand_total"))
+		# Số tiền chuyển khoản thực nhận khi không tự xác nhận được (lệch / về sau đóng ca); None = không có.
+		order["payment_review"] = payment_review_of(order.pop("sepay_payment_log", None))
 	_set_return_by_names(orders)
 	_set_buzzer_numbers(orders)
 	# is_walk_in: khách vãng lai theo POS Profile của chính đơn (frontend không so tên Customer).
@@ -1813,6 +1819,8 @@ def get_order_detail(invoice_name):
 		"docstatus": invoice.docstatus,
 		"payment_status": invoice.payment_status,
 		"payment_code": invoice.payment_code or "",
+		# Tiền chuyển khoản về nhưng không tự xác nhận (2026-12-10, docs/rules/sepay.md §3d): {kind, label, received, expected, diff, ...}.
+		"payment_review": _payment_review(invoice),
 		"custom_kitchen_status": invoice.custom_kitchen_status or "",
 		# Người/giờ từng bước + kết thúc có lý do (2026-11-20, kitchen_status.py).
 		"kitchen_done_by": invoice.get("kitchen_done_by") or "",
@@ -1839,6 +1847,12 @@ def get_order_detail(invoice_name):
 		# Phụ thu tùy chọn món đã lưu trên hóa đơn (dòng Taxes and Charges kiểu Actual).
 		"total_surcharge": flt(sum(flt(t.tax_amount) for t in invoice.get("taxes") or [] if _is_surcharge_row(t))),
 	}
+
+
+def _payment_review(invoice):
+	from ..doctype.sepay.sepay import payment_review_of
+
+	return payment_review_of(invoice.get("sepay_payment_log")) if invoice.docstatus == 0 else None
 
 
 @frappe.whitelist()

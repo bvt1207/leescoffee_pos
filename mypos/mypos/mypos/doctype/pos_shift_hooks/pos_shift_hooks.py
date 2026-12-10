@@ -166,6 +166,19 @@ def _check_closing(doc):
 
 def closing_before_validate(doc, method=None):
 	_check_closing(doc)
+	_warn_closing(doc)
+
+
+def _warn_closing(doc):
+	"""Cảnh báo (KHÔNG chặn, 2026-12-10): còn đơn QR quá hạn chưa hủy / đơn có tiền chuyển khoản về cần xử lý. Chỉ khi lưu nháp
+	(trước submit), để hiện một lần trên Desk."""
+	if doc.docstatus != 0:
+		return
+	from mypos.mypos.doctype.pos_invoice_hooks.order_cancel import closing_warning_message, closing_warnings
+
+	text = closing_warning_message(closing_warnings(doc.pos_profile))
+	if text:
+		frappe.msgprint(text, title=_("Lưu ý trước khi đóng ca"), indicator="orange")
 
 
 def closing_before_submit(doc, method=None):

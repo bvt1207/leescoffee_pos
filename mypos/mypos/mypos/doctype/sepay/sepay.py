@@ -281,6 +281,14 @@ def sepay_webhook():
             invoice.rounded_total or invoice.grand_total
         )
 
+        # 5a. Ca của người tạo đơn đã đóng (2026-12-10, docs/rules/sepay.md §3d): KHÔNG submit (ERPNext gom đơn theo owner ->
+        #     đơn sẽ mồ côi nếu submit trong ca người khác, hoặc lỗi khi không có ca mở). Giữ Draft, ghi "Tiền về sau đóng ca",
+        #     báo quản lý xử lý tay. Không đổi owner.
+        if not _owner_shift_open(invoice):
+            return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, REVIEW_CLOSED_SHIFT)
+
+        # 5b. Số tiền lệch (thiếu / dư, 2026-12-10): chỉ tự xác nhận khi khớp đúng. Lệch -> giữ Draft, ghi số tiền thực nhận
+        #     lên đơn (màn Đơn hàng hiện), báo quản lý. Trước đây chỉ ném lỗi + Error Log (SePay gửi lại, đơn không có dấu vết).
         if abs(amount - expected_amount) > 0.01:
             frappe.log_error(
                 title="SePay POS Amount Mismatch",
@@ -290,11 +298,7 @@ def sepay_webhook():
                     f"Received={amount}"
                 ),
             )
-            frappe.throw(
-                _("Số tiền không khớp. Cần {0}, nhận được {1}").format(
-                    expected_amount, amount
-                )
-            )
+            return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, REVIEW_AMOUNT)
 
         # 6. Mode of Payment = mode chuyển khoản (Bank) của POS Profile của đơn (2026-11-28; trước đây giữ mode gán lúc
         #    tạo đơn — có thể là mode ngoài profile). Profile thiếu mode Bank -> lỗi rõ (ghi Error Log bên dưới).
@@ -460,6 +464,149 @@ def _record_late_payment(invoice, payload, transaction_id, amount):
         invoice.name,
         fallback_all=True,
     )
+    return response
+
+
+# --- Tiền về cần quản lý xử lý (2026-12-10, docs/rules/sepay.md §3d) ----------------------------------------------
+# Ghi trong sepay_payment_log (JSON có sẵn, không cần Custom Field mới): mỗi giao dịch một mục có khóa "review".
+REVIEW_CLOSED_SHIFT = "closed_shift"
+REVIEW_AMOUNT = "amount_mismatch"
+# Chuỗi có trong JSON (json.dumps mặc định) -> lọc SQL nhanh (job tự hủy bỏ qua đơn có mục này). Khai ở order_cancel (một nơi).
+from ..pos_invoice_hooks.order_cancel import REVIEW_LOG_MARKER  # noqa: E402
+
+
+def _owner_shift_open(invoice):
+    """Người tạo đơn (owner) còn ca Open trên POS Profile của đơn -> submit được và đóng ca của họ sẽ gom đơn."""
+    return bool(
+        frappe.db.exists(
+            "POS Opening Entry",
+            {"pos_profile": invoice.pos_profile, "user": invoice.owner, "status": "Open", "docstatus": 1},
+        )
+    )
+
+
+def review_label(kind, diff=0):
+    if kind == REVIEW_CLOSED_SHIFT:
+        return _("Tiền về sau đóng ca")
+    if abs(flt(diff)) <= 0.01:
+        return _("Đủ tiền (chuyển nhiều lần)")  # chuyển thiếu rồi chuyển bù: vẫn không tự xác nhận, quản lý xử lý
+    return _("Chuyển thiếu") if flt(diff) < 0 else _("Chuyển dư")
+
+
+def payment_review_of(log_text):
+    """Mục "tiền về cần xử lý" từ sepay_payment_log -> {kind, label, received, expected, diff, count, transaction_id, at} | None.
+
+    received = TỔNG tiền các giao dịch cần xử lý (khách có thể chuyển nhiều lần); diff = received - expected của mục mới nhất."""
+    if not log_text or REVIEW_LOG_MARKER not in log_text:
+        return None
+    try:
+        log = _json.loads(log_text)
+    except (ValueError, TypeError):
+        return None
+    entries = [e for e in (log if isinstance(log, list) else [log]) if isinstance(e, dict) and e.get("review")]
+    if not entries:
+        return None
+    last = entries[-1]
+    received = flt(sum(flt(e.get("transferAmount")) for e in entries))
+    expected = flt(last.get("expected"))
+    kind = REVIEW_CLOSED_SHIFT if any(e.get("review") == REVIEW_CLOSED_SHIFT for e in entries) else REVIEW_AMOUNT
+    diff = received - expected
+    return {
+        "kind": kind,
+        "label": review_label(kind, diff),
+        "received": received,
+        "expected": expected,
+        "diff": diff,
+        "count": len(entries),
+        "transaction_id": last.get("transaction_id") or "",
+        "at": last.get("received_at") or "",
+    }
+
+
+def _record_review_payment(invoice, payload, transaction_id, amount, expected, kind):
+    """Tiền về cho đơn Draft nhưng KHÔNG tự xác nhận (ca đã đóng / số tiền lệch). Gọi SAU _verify_sepay_signature.
+
+    Đơn giữ Draft. Ghi giao dịch vào sepay_payment_log (khóa "review", số tiền nhận / cần), Comment, Error Log, Notification Log cho
+    quản lý của POS Profile (không có ai -> mọi POS MANAGER), tăng phiên bản thay đổi (màn Đơn hàng tải lại). Trả success để SePay
+    không gửi lại. Idempotent theo transaction_id (không có transaction_id -> mỗi lần gọi đều ghi).
+    Xác nhận thủ công / hoàn phần dư: quản lý làm tay (chưa có chức năng trong MYPOS).
+    """
+    from ..pos_invoice_hooks.change_feed import bump
+    from ..pos_invoice_hooks.kitchen_status import notify_profile_managers
+
+    diff = flt(amount) - flt(expected)
+    label = review_label(kind, diff)
+    response = {
+        "success": True,
+        "needs_review": True,
+        "message": "Đơn {0}: {1}; giao dịch được ghi nhận để quản lý xử lý.".format(invoice.name, label),
+    }
+    row = frappe.db.sql(
+        "SELECT `sepay_payment_log` FROM `tabPOS Invoice` WHERE `name` = %s FOR UPDATE",
+        (invoice.name,),
+        as_dict=True,
+    )[0]
+    try:
+        log = _json.loads(row.sepay_payment_log or "[]")
+        if not isinstance(log, list):
+            log = [log]
+    except (ValueError, TypeError):
+        log = []
+    if transaction_id and any(
+        isinstance(e, dict) and e.get("review") and e.get("transaction_id") == transaction_id for e in log
+    ):
+        return response
+
+    received_at = frappe.utils.now_datetime().strftime("%Y-%m-%d %H:%M:%S")
+    log.append(
+        {
+            "review": kind,
+            "expected": flt(expected),
+            "diff": diff,
+            "content": payload.get("content") or payload.get("code"),
+            "transaction_id": transaction_id,
+            "referenceCode": payload.get("referenceCode"),
+            "transferAmount": flt(amount),
+            "gateway": payload.get("gateway"),
+            "transactionDate": payload.get("transactionDate"),
+            "received_at": received_at,
+        }
+    )
+    frappe.db.set_value(
+        "POS Invoice",
+        invoice.name,
+        {"sepay_payment_log": _json.dumps(log[-50:], ensure_ascii=False)},
+        update_modified=True,
+    )
+    fmt = lambda v: frappe.format_value(flt(v), {"fieldtype": "Currency"})  # noqa: E731
+    if kind == REVIEW_CLOSED_SHIFT:
+        detail = _("ca của người tạo đơn ({0}) đã đóng").format(invoice.owner)
+    else:
+        detail = _("{0} {1}").format(label.lower(), fmt(abs(diff)))
+    text = _("{0}: nhận {1} (cần {2}) — {3}. Mã giao dịch {4}, nhận lúc {5}. Đơn giữ nháp, cần quản lý xử lý tay.").format(
+        label, fmt(amount), fmt(expected), detail, transaction_id or "(không có)", received_at
+    )
+    frappe.get_doc(
+        {
+            "doctype": "Comment",
+            "comment_type": "Info",
+            "reference_doctype": "POS Invoice",
+            "reference_name": invoice.name,
+            "content": text,
+        }
+    ).insert(ignore_permissions=True)
+    frappe.log_error(
+        title="SePay: tiền về cần xử lý ({0})".format(kind),
+        message=f"invoice={invoice.name}\nowner={invoice.owner}\ntransaction={transaction_id}\namount={amount}\nexpected={expected}",
+    )
+    notify_profile_managers(
+        invoice.pos_profile,
+        _("Đơn {0}: {1}").format(invoice.name, text),
+        "POS Invoice",
+        invoice.name,
+        fallback_all=True,
+    )
+    bump(invoice.pos_profile)
     return response
 
 
