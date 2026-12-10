@@ -116,6 +116,7 @@ export interface Preview {
 export type Stage =
 	| "awaiting_payment"
 	| "expired"
+	| "checking"
 	| "queued"
 	| "ready"
 	| "done"

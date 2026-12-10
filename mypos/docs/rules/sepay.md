@@ -152,18 +152,53 @@ Một hàm `sepay._record_review_payment` (gọi SAU xác thực chữ ký):
 - Đóng ca: KHÔNG chặn thêm; khi lưu phiếu đóng ca, cảnh báo (`order_cancel.closing_warnings`) liệt kê đơn QR đã quá hạn chưa hủy và đơn có tiền về
   cần xử lý. Đơn QR còn trong 15 phút vẫn chặn như cũ.
 
-### 3e. Quản lý xử lý: Xác nhận / Hoàn tiền (2026-12-10, Q3a + Q3b) — `pos_api.resolve_payment_review`
+### 3e. Xử lý: Đã thu bù / Xác nhận / Hoàn tiền (2026-12-10) — `pos_api.resolve_payment_review`
 
-- Ai: **POS MANAGER của chi nhánh của đơn**, System Manager / Administrator. POS CASHIER / KITCHEN → PermissionError. Ở **màn Đơn hàng** (nút
-  "Xác nhận đã nhận tiền" / "Hoàn tiền" trong khung tiền CK; hộp nhập lý do bắt buộc, số tiền hoàn, ghi chú hoàn).
-- `confirm`: chỉ đơn nháp, đã nhận ĐỦ hoặc DƯ; người tạo đơn phải còn ca mở (nếu không: báo lỗi, chỉ hoàn tiền được — tránh đơn mồ côi); giá phải
-  khớp bảng giá (trừ kind `price_mismatch`: xác nhận = chấp nhận giá lúc khách đặt); đủ tồn. Submit đơn với 1 dòng thanh toán Bank = tổng đơn,
-  `transaction_ref` = giao dịch cuối. Phần dư ghi là đã hoàn (bắt buộc bằng đúng phần dư).
-- `refund`: hệ thống KHÔNG tự hoàn tiền — quản lý hoàn tay ngoài hệ thống rồi ghi lại: số hoàn (0 < số ≤ đã nhận), ghi chú. Đơn nháp → Hủy
-  (lý do "Hoàn tiền chuyển khoản"); đơn đã thanh toán (trùng) giữ nguyên, chỉ ghi hoàn.
-- Ghi vết: mục `{"resolution": "confirm" | "refund", by, by_name, at, reason, received, refunded, refund_note}` trong `sepay_payment_log` + Comment.
-  Các mục review trước mục này hết `pending`.
-- Kiểm tra: `mypos/selfcheck/chaos_sepay.py` (C12, C14a1–a11, C14b1–b10, C14d2, C14x, C16c2–c4, C16e–e2, C18a–g), `sepay_hmac_check` H8.
+**Nguyên tắc (chủ dự án chốt 2026-12-10):** hệ thống KHÔNG tự thu thêm, KHÔNG tự hoàn tiền, KHÔNG sinh QR mới cho phần thiếu. Nhân viên thu bù /
+hoàn tiền LÀM TAY ngoài hệ thống (tiền mặt tại quầy, hoặc chuyển khoản), rồi ghi nhận ở màn Đơn hàng. Mỗi lần ghi nhận bắt buộc lý do.
+
+- **Ai:** POS CASHIER khi là CHỦ CA đang mở của POS Profile của đơn; POS MANAGER của chi nhánh; System Manager / Administrator
+  (`_payment_actor_block`). Thu ngân khác ca / POS KITCHEN / ngoài chi nhánh → PermissionError.
+- **Chuyển thiếu** (đơn nháp, "Đã nhận X / cần Y, thiếu Z"):
+  - Khách chuyển bù qua SePay (đúng mã đơn) → webhook tự cộng; tổng **đủ (không dư)** → **tự xác nhận** (`sepay.py`, nhánh đơn đang chờ).
+  - `action="collect"` ("Đã thu bù"): `method` = `cash` (tiền mặt tại quầy) | `bank` (chuyển khoản KHÔNG qua SePay: tài khoản khác / không mã
+    — có mã thì SePay đã tự cộng, bấm nữa là đếm 2 lần); `amount` ≤ phần còn thiếu. Đủ tiền → tự xác nhận.
+  - Không có nút sinh QR mới. "Thu tiền mặt" / "Hủy đơn" thường vẫn bị khóa ở server khi đơn đang chờ xử lý.
+- **Xác nhận** (`action="confirm"`, đơn nháp đã đủ / dư): `sepay.confirm_payment` submit đơn với **dòng thanh toán THẬT** theo Mode of Payment
+  của POS Profile: chuyển khoản = tiền SePay + thu bù chuyển khoản, tiền mặt = thu bù tiền mặt; tổng đúng bằng số cần thu (`rounded_total or
+  grand_total`, qua `validate_full_payment`). Người tạo đơn phải còn ca mở. Phần dư → **"Chờ hoàn"** (không vào doanh thu / phiếu đóng ca).
+- **Hoàn tiền** (`action="refund"`, `method` cash | bank, lý do, ghi chú):
+  - Đơn nháp đang chờ → "Hoàn tiền + hủy": đơn chuyển Hủy (lý do "Hoàn tiền chuyển khoản"), số hoàn mặc định = đã nhận.
+  - Đơn đã thanh toán / đã hủy còn "Chờ hoàn" (chuyển dư đã xác nhận, "Thanh toán trùng") → "Đã hoàn": số ≤ còn chờ hoàn.
+  - Hoàn **tiền mặt** bắt buộc có ca đang mở của POS Profile; bản ghi gắn ca đó (két của ca đó bị trừ).
+- **Ghi vết** (bản ghi trong `sepay_payment_log`, cấu trúc cố định có số phiên bản `"adj": 1`): loại (collect / refund), hình thức (cash / bank),
+  Mode of Payment, số tiền, lý do, ghi chú, người, tên, giờ, POS Profile, ca (`pos_opening_entry`). Xác nhận / hoàn + hủy: mục `resolution`
+  (người, giờ, lý do, số đã nhận, phần dư `excess`). Đọc an toàn: JSON lỗi / bản ghi sai cấu trúc → bỏ qua + Error Log (không hỏng màn hình,
+  báo cáo). Chỉ ghi qua API: sửa tay `sepay_payment_log` trên Desk / REST bị chặn (`sepay.guard_payment_log`, hook `validate` +
+  `before_update_after_submit`).
+- **Trạng thái** (`payment_review_of(log, docstatus)`): `pending` (đơn nháp chờ xử lý) | `refund_due` ("Chờ hoàn" = Σ dư lúc xác nhận + Σ tiền
+  thanh toán trùng + Σ tiền "hoàn + hủy" − Σ đã hoàn) | `done`.
+- **/order** (web khách): đơn QR đang chờ xử lý → stage `checking` "Đang kiểm tra thanh toán", ẩn mã QR, chặn sinh QR lại, thông báo không chuyển
+  thêm + gọi nhân viên (có số điện thoại quán nếu Branch có). Vẫn hiện trong "Đơn của tôi" kể cả quá 15 phút.
+
+### 3f. Đóng ca và báo cáo ca với thu bù / hoàn tiền (2026-12-10) — `sepay/payment_adjust.py`
+
+- Tiền mặt / chuyển khoản **dự kiến** của POS Closing Entry: ERPNext tính từ dòng thanh toán (`Sales Invoice Payment`) của hóa đơn đã submit trong
+  ca, theo Mode of Payment, trừ tiền thối (`erpnext/.../pos_closing_entry.py` `get_payments`, `make_closing_entry_from_opening`). Thu bù đã là dòng
+  thanh toán thật → tự đúng. Không bút toán mới, không đụng lõi ERPNext.
+- **Hoàn tiền mặt** tại quầy (gắn ca): két ít hơn dự kiến đúng bằng số hoàn → **tiền mặt cần đếm = tiền mặt dự kiến − tổng hoàn tiền mặt của ca**;
+  chênh lệch ERPNext hiện khi đóng ca phải bằng −(tổng hoàn tiền mặt) → "chưa giải thích" = 0. Hoàn chuyển khoản: không ảnh hưởng tiền mặt.
+- **Dư chưa hoàn** ("Chờ hoàn"): liệt kê riêng, không tính doanh thu; đối soát sao kê ngân hàng: tiền về = chuyển khoản dự kiến + dư (chờ hoàn
+  / đã hoàn chuyển khoản) + tiền đơn đang chờ xử lý.
+- `payment_adjust.shift_adjustments(opening)` → hoàn / thu bù theo hình thức của ca + danh sách dư chờ hoàn phát sinh trong ca; chỉ quét đơn của
+  POS Profile có dấu vết tiền cần xử lý và được sửa trong khung giờ ca. API `pos_api.get_shift_payment_adjustments` (thu ngân của ca, quản lý chi nhánh).
+- **Màn đóng ca** (form POS Closing Entry, `public/js/pos_closing_entry.js`): dòng "Hoàn tiền mặt đã ghi nhận", "Tiền mặt cần đếm", "Chênh lệch
+  chưa giải thích", hoàn chuyển khoản, thu bù, danh sách dư chưa hoàn.
+- **Cảnh báo đóng ca** (không chặn; `order_cancel.closing_warnings` + `pos_shift_hooks._warn_closing`): danh sách đơn ngay trong hộp — đơn QR đang
+  chờ (đã quá hạn, chưa hủy), đơn nháp chờ xử lý (đã nhận / cần), đơn "Chờ hoàn" / "Thanh toán trùng" (còn hoàn), và phần tiền mặt (cần đếm,
+  chênh lệch chưa giải thích).
+- **POS Shift Report**: cột Cash Refunds (manual), Cash to Count, Overpaid Awaiting Refund (cộng vào dòng Total / Group By).
+- Kiểm: `mypos/selfcheck/payment_adjust_check.py` (một ca đầy đủ + đóng ca thật), `chaos_sepay.py` C14a–C14b, C16c, C18.
 
 **Webhook KHÔNG tạo Payment Entry**: đặt lại `payments` của invoice (1 dòng, đúng số tiền)
 rồi `save()` và `submit()` — dùng luồng `POS Invoice.payments` gốc của ERPNext.

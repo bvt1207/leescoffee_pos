@@ -60,6 +60,8 @@ doctype_js = {
 	"POS Opening Entry": "public/js/pos_opening_entry.js",
 	"POS Invoice": "public/js/pos_invoice.js",
 	"POS Profile": "public/js/pos_profile.js",
+	# POS Closing Entry: hiện hoàn tiền mặt đã ghi nhận / tiền mặt cần đếm / dư chờ hoàn của ca (2026-12-10).
+	"POS Closing Entry": "public/js/pos_closing_entry.js",
 }
 # doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
 # doctype_kanban_js = {"doctype" : "public/js/doctype_kanban.js"}

@@ -194,9 +194,44 @@ def _warn_closing(doc):
 		return
 	from mypos.mypos.doctype.pos_invoice_hooks.order_cancel import closing_warning_message, closing_warnings
 
-	text = closing_warning_message(closing_warnings(doc.pos_profile))
+	text = closing_warning_message(closing_warnings(doc.pos_profile)) + _cash_refund_note(doc)
 	if text:
 		frappe.msgprint(text, title=_("Lưu ý trước khi đóng ca"), indicator="orange")
+
+
+def cash_refund_check(doc):
+	"""Tiền mặt khi đóng ca (2026-12-10, docs/rules/sepay.md §3f): {cash_refunds, expected_cash, to_count, difference, unexplained}.
+	Hoàn tiền mặt tại quầy (ghi nhận, gắn ca) làm két ít hơn dự kiến của ERPNext đúng bằng số hoàn -> phần chênh lệch đó đã giải thích."""
+	from frappe.utils import flt
+
+	from mypos.mypos.doctype.sepay.payment_adjust import shift_adjustments
+
+	adj = shift_adjustments(doc.pos_opening_entry) if doc.get("pos_opening_entry") else {}
+	refunds = flt((adj or {}).get("cash_refunds"))
+	expected = closing = 0.0
+	for row in doc.get("payment_reconciliation") or []:
+		if frappe.get_cached_value("Mode of Payment", row.mode_of_payment, "type") == "Cash":
+			expected += flt(row.expected_amount)
+			closing += flt(row.closing_amount)
+	difference = flt(closing - expected, 2)
+	return frappe._dict(cash_refunds=refunds, expected_cash=expected, to_count=flt(expected - refunds, 2), difference=difference,
+		unexplained=flt(difference + refunds, 2), refund_due=flt((adj or {}).get("refund_due_in_shift")))
+
+
+def _cash_refund_note(doc):
+	c = cash_refund_check(doc)
+	if not c.cash_refunds and not c.unexplained:
+		return ""
+
+	def fmt(v):
+		return frappe.format_value(v, {"fieldtype": "Currency"})
+
+	lines = [_("Hoàn tiền mặt đã ghi nhận trong ca: {0}.").format(fmt(c.cash_refunds)),
+		_("Tiền mặt cần đếm = dự kiến {0} − hoàn {1} = <b>{2}</b>.").format(fmt(c.expected_cash), fmt(c.cash_refunds), fmt(c.to_count))]
+	if abs(c.unexplained) > 0.5:
+		lines.append(_("Chênh lệch tiền mặt CHƯA giải thích bởi các lần hoàn đã ghi nhận: <b>{0}</b> (nhập: {1}).").format(
+			fmt(c.unexplained), fmt(c.difference)))
+	return "<b>" + _("Tiền mặt") + "</b><ul>" + "".join(f"<li>{x}</li>" for x in lines) + "</ul>"
 
 
 def closing_before_submit(doc, method=None):

@@ -153,8 +153,25 @@ export interface PaymentReviewResolution {
 	at: string;
 	reason: string;
 	received: number;
-	refunded: number;
-	refund_note: string;
+	/** Tiền khách chuyển vượt số cần thu phát sinh ở lần xử lý này (-> Chờ hoàn). */
+	excess?: number;
+	refunded?: number;
+	refund_note?: string;
+}
+
+/** Một lần ghi nhận thu bù / hoàn tiền làm tay ngoài hệ thống (2026-12-10). */
+export interface PaymentAdjustment {
+	type: "collect" | "refund";
+	method: "cash" | "bank";
+	method_label: string;
+	mode_of_payment?: string;
+	amount: number;
+	reason: string;
+	note: string;
+	by: string;
+	by_name: string;
+	at: string;
+	pos_opening_entry?: string;
 }
 
 export interface PaymentReview {
@@ -173,9 +190,20 @@ export interface PaymentReview {
 	pending: boolean;
 	/** Lần xử lý gần nhất của quản lý (Xác nhận / Hoàn tiền), null nếu chưa. */
 	resolution: PaymentReviewResolution | null;
-	/** Chỉ ở chi tiết đơn: người gọi được bấm Xác nhận / Hoàn tiền (quản lý của chi nhánh). */
+	/** pending = đơn nháp chờ xử lý; refund_due = còn tiền dư / trùng chưa hoàn ("Chờ hoàn"); done. */
+	status: "pending" | "refund_due" | "done";
+	sepay_received: number;
+	collected_cash: number;
+	collected_bank: number;
+	excess: number;
+	refunded: number;
+	refund_due: number;
+	adjustments: PaymentAdjustment[];
+	/** Chỉ ở chi tiết đơn: quyền của người gọi (thu ngân chủ ca / quản lý chi nhánh). */
 	can_resolve?: boolean;
 	can_confirm?: boolean;
+	can_collect?: boolean;
+	can_refund?: boolean;
 }
 
 export interface OrderSummary {

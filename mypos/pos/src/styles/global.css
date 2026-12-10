@@ -3465,3 +3465,9 @@ button.pos-cart-line__main:hover {
 	gap: 4px;
 	font-size: 13px;
 }
+
+.pos-order-detail__review-log {
+	margin: 6px 0 0;
+	padding-left: 18px;
+	font-size: 13px;
+}

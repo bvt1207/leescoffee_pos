@@ -21,7 +21,7 @@ export function clock(seconds: number): string {
 /** Đơn còn "đang chạy" (hiện số trên nút Đơn của tôi). */
 /** Dự phòng khi server cũ không trả `group`. "failed"/"review" còn cần khách liên hệ quầy. */
 export const isActiveStage = (s: Stage) =>
-	s === "awaiting_payment" || s === "queued" || s === "ready" || s === "processing" || s === "failed" || s === "review";
+	s === "awaiting_payment" || s === "queued" || s === "ready" || s === "processing" || s === "failed" || s === "review" || s === "checking";
 
 /** Giờ:phút từ chuỗi datetime server "YYYY-MM-DD HH:MM:SS". */
 export function hhmm(dt: string): string {

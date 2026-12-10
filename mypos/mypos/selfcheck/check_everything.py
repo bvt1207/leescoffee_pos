@@ -74,6 +74,8 @@ def check_everything(include_write=True, only=None):
 		("purchase_access_check", "check_purchase_access"),
 		# 2026-12-07: vòng đời đơn theo vai trò — pha chế, sửa tay, hủy nháp / đã thanh toán, trả hàng, chi nhánh (docs/rules/roles.md §2f)
 		("invoice_lifecycle_check", "check_invoice_lifecycle"),
+		# 2026-12-10: thu bù / hoàn tiền làm tay ngoài hệ thống + đóng ca (tiền mặt cần đếm, dư chờ hoàn; docs/rules/sepay.md §3f)
+		("payment_adjust_check", "check_payment_adjust"),
 	]
 	FAIL_RE = re.compile(r"^\s*FAIL\b", re.M)
 	PASS_RE = re.compile(r"^\s*(?:PASS\b|OK\s)", re.M)

@@ -351,7 +351,7 @@ def check_draft_cancel(pos_profile=None, item_code=None, mode_of_payment=None, p
 				f"({err}, {rv})")
 			ok("7a2 job tự hủy bỏ qua đơn này (đã có tiền về cần xử lý)", g not in set(OC._stale_drafts(True, 0)))
 			frappe.set_user("Administrator")
-			P.resolve_payment_review(g, "refund", "ZZTEST dọn 7a", None, "")
+			P.resolve_payment_review(g, "refund", "ZZTEST dọn 7a", method="bank")
 			frappe.db.commit()
 			tid = "ZZTEST-" + frappe.generate_hash(length=8)
 			res, err = webhook(code_q, 50000, tid)

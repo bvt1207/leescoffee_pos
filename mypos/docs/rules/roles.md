@@ -358,7 +358,8 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 | `pos_api.get_orders_summary` | **ĐÃ LÀM** (2026-11-20): như `get_orders`; `old_drafts` chỉ tính cho MANAGER |
 | `pos_api.get_order_detail` | **ĐÃ LÀM** (2026-12-07): `_require_pos_role` + phạm vi chi nhánh (§2f); trả cờ `can_cancel_draft`, `can_cancel_paid`, `resolve_outcomes` |
 | `pos_api.pay_cash` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; + phạm vi chi nhánh (2026-12-07); 2026-12-10: giá dòng phải khớp bảng giá hiện tại (Q9), chặn khi còn tiền CK chờ xử lý (Q3c), thử lại khi xung đột khóa (M3) |
-| `pos_api.resolve_payment_review` | **ĐÃ LÀM** (2026-12-10, POST): POS MANAGER của chi nhánh + SM / Administrator; CASHIER / KITCHEN bị chặn (`sepay.md` §3e) |
+| `pos_api.resolve_payment_review` | **ĐÃ LÀM** (2026-12-10, POST): thu bù / xác nhận / hoàn tiền — POS CASHIER chủ ca đang mở + POS MANAGER của chi nhánh + SM / Administrator; KITCHEN, thu ngân khác ca bị chặn (`sepay.md` §3e) |
+| `pos_api.get_shift_payment_adjustments` | **ĐÃ LÀM** (2026-12-10): thu ngân của ca, POS MANAGER của chi nhánh, SM / Administrator (`sepay.md` §3f) |
 | `pos_api.cancel_draft_order` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; 2026-12-07: phạm vi chi nhánh, người tạo / chủ ca, nháp ca cũ chỉ quản lý (§2f). Chưa làm: `force=1` chỉ MANAGER |
 | `pos_api.cancel_paid_order` | **ĐÃ LÀM** (2026-12-07): POS MANAGER (bếp Chưa làm, ca đang mở) / SM / Administrator (bỏ qua điều kiện); lý do bắt buộc (§2f) |
 | `pos_api.generate_qr` | **ĐÃ LÀM** (2026-12-07): `_require_sale_role` + phạm vi chi nhánh |

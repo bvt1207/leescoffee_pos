@@ -69,7 +69,9 @@ export default function PaymentView({
 	}, [token, invoiceName, fail]);
 
 	const expired = order?.stage === "expired" || left === 0;
-	const waiting = !!qr && !expired && !paidRef.current;
+	// 2026-12-10: quán đã nhận chuyển khoản nhưng cần nhân viên kiểm tra -> ẩn QR, dừng chờ, không coi là "đã thanh toán".
+	const checking = order?.stage === "checking";
+	const waiting = !!qr && !expired && !checking && !paidRef.current;
 
 	// Đếm ngược (mốc = thời điểm nhận + expires_in của server). Dừng khi hết hạn.
 	useEffect(() => {
@@ -89,7 +91,7 @@ export default function PaymentView({
 				if (signal.aborted) return;
 				setOrder(o);
 				setError("");
-				if (o.stage !== "awaiting_payment" && o.stage !== "expired" && !paidRef.current) {
+				if (o.stage !== "awaiting_payment" && o.stage !== "expired" && o.stage !== "checking" && !paidRef.current) {
 					paidRef.current = true;
 					setPaidOrder(o);
 				}
@@ -170,7 +172,12 @@ export default function PaymentView({
 				</div>
 			) : null}
 
-			{expired ? (
+			{checking ? (
+				<div className="qo-pay__expired" role="alert">
+					<strong>Đang kiểm tra thanh toán</strong>
+					<span>{order?.stage_message || "Quán đã nhận chuyển khoản nhưng cần kiểm tra lại. Vui lòng không chuyển thêm và gọi nhân viên tại quầy."}</span>
+				</div>
+			) : expired ? (
 				<div className="qo-pay__expired" role="status">
 					<strong>Đơn đã hủy hoặc hết hạn thanh toán.</strong>
 					<span>Nếu bạn đã chuyển khoản, vui lòng báo nhân viên tại quầy kèm mã đơn. Nếu chưa, hãy đặt lại.</span>

@@ -206,22 +206,43 @@ def closing_warnings(pos_profile):
 		order_by="creation asc",
 		limit=1000,
 	)
-	review = [r.name for r in rows if REVIEW_LOG_MARKER in (r.sepay_payment_log or "")]
-	waiting = [r.name for r in rows if r.order_channel == CHANNEL_QR and r.name not in blocked and r.name not in review]
-	return {"qr_waiting": waiting, "money_review": review}
+	from ..sepay.payment_adjust import outstanding
+
+	money = outstanding(pos_profile)
+	review = [n for n, *_r in money["pending"]]
+	waiting = [r.name for r in rows if r.order_channel == CHANNEL_QR and r.name not in review]
+	# 2026-12-10: + "Chờ hoàn" / "Thanh toán trùng" (đơn đã thanh toán còn tiền dư phải hoàn tay) — chi tiết số tiền để hiện trong hộp cảnh báo.
+	return {"qr_waiting": waiting, "money_review": review, "money_review_detail": money["pending"], "refund_due": money["refund_due"],
+		"blocked_qr": [n for n in waiting if n in blocked]}
 
 
 def closing_warning_message(warn):
+	"""Hộp cảnh báo đóng ca: danh sách đơn ngay trong hộp (tối đa CLOSING_LIST_LIMIT mỗi nhóm). Chuỗi hiển thị trên Desk (msgprint)."""
+	from frappe.utils import escape_html
+
+	def fmt(v):
+		return frappe.format_value(v, {"fieldtype": "Currency"})
+
+	def block(title, lines, total):
+		more = total - len(lines)
+		items = "".join(f"<li>{escape_html(x)}</li>" for x in lines)
+		tail = _("<li>… và {0} đơn khác</li>").format(more) if more > 0 else ""
+		return f"<b>{escape_html(title)}</b><ul>{items}{tail}</ul>"
+
 	parts = []
-	if warn.get("qr_waiting"):
-		names = warn["qr_waiting"]
-		parts.append(_("{0} đơn QR đã hết hạn thanh toán nhưng chưa hủy: {1}. Nếu tiền chuyển khoản về sau khi đóng ca, đơn được giữ nháp, "
-			"gắn \"Tiền về sau đóng ca\" và báo quản lý xử lý tay.").format(len(names), ", ".join(names[:CLOSING_LIST_LIMIT])))
-	if warn.get("money_review"):
-		names = warn["money_review"]
-		parts.append(_("{0} đơn nháp đã có tiền chuyển khoản về cần quản lý xử lý (lệch số tiền / về sau đóng ca): {1}.").format(
-			len(names), ", ".join(names[:CLOSING_LIST_LIMIT])))
-	return "<br>".join(parts)
+	waiting = [n for n in warn.get("qr_waiting") or [] if n not in (warn.get("blocked_qr") or [])]
+	if waiting:
+		parts.append(block(_("Đơn QR đang chờ chuyển khoản (đã quá hạn, chưa hủy) — tiền về sau khi đóng ca sẽ được giữ nháp, gắn cờ cho quản lý:"),
+			waiting[:CLOSING_LIST_LIMIT], len(waiting)))
+	detail = warn.get("money_review_detail") or [(n, _("Chờ xử lý"), 0, 0) for n in warn.get("money_review") or []]
+	if detail:
+		parts.append(block(_("Đơn nháp đã nhận chuyển khoản, chờ xử lý (thu bù / xác nhận / hoàn):"),
+			[f"{n} — {lb}: đã nhận {fmt(r)} / cần {fmt(e)}" for n, lb, r, e in detail[:CLOSING_LIST_LIMIT]], len(detail)))
+	due = warn.get("refund_due") or []
+	if due:
+		parts.append(block(_("Đơn còn tiền khách chuyển dư / trùng CHƯA HOÀN (Chờ hoàn / Thanh toán trùng) — hoàn tay rồi bấm \"Đã hoàn\":"),
+			[f"{n} — {lb}: còn hoàn {fmt(d)}" for n, lb, d in due[:CLOSING_LIST_LIMIT]], len(due)))
+	return "".join(parts)
 
 
 def closing_block_message(names):

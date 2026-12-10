@@ -1753,7 +1753,7 @@ def get_orders(status="all", limit=50, scope="shift", from_date=None, to_date=No
 	for order in orders:
 		order["amount"] = flt(order.get("rounded_total") or order.get("grand_total"))
 		# Số tiền chuyển khoản thực nhận khi không tự xác nhận được (lệch / về sau đóng ca); None = không có.
-		order["payment_review"] = payment_review_of(order.pop("sepay_payment_log", None))
+		order["payment_review"] = payment_review_of(order.pop("sepay_payment_log", None), order.get("docstatus"), order.get("name"))
 	_set_return_by_names(orders)
 	_set_buzzer_numbers(orders)
 	# is_walk_in: khách vãng lai theo POS Profile của chính đơn (frontend không so tên Customer).
@@ -2009,17 +2009,38 @@ def _payment_review(invoice):
 	"""Tiền chuyển khoản cần xử lý / đã xử lý của đơn (mọi trạng thái); kèm can_resolve = người gọi được bấm Xác nhận / Hoàn tiền."""
 	from ..doctype.sepay.sepay import payment_review_of
 
-	rv = payment_review_of(invoice.get("sepay_payment_log"))
+	rv = payment_review_of(invoice.get("sepay_payment_log"), invoice.docstatus, invoice.name)
 	if rv:
-		rules = _rules()
-		rv["can_resolve"] = bool(rv["pending"] and (rules.is_superuser() or rules.is_pos_manager()))
-		rv["can_confirm"] = bool(rv["can_resolve"] and invoice.docstatus == 0 and rv["diff"] >= -0.01)
+		allowed = not _payment_actor_block(invoice)
+		draft = invoice.docstatus == 0 and rv["pending"]
+		rv["can_resolve"] = bool(allowed and (draft or rv["refund_due"] > 0.01))
+		rv["can_confirm"] = bool(allowed and draft and rv["diff"] >= -0.01)
+		rv["can_collect"] = bool(allowed and draft and rv["diff"] < -0.01)
+		# Hoàn tiền + hủy (đơn nháp) / Đã hoàn (đơn đã thanh toán hoặc đã hủy còn "Chờ hoàn").
+		rv["can_refund"] = bool(allowed and (draft or rv["refund_due"] > 0.01))
 	return rv
 
 
+def _payment_actor_block(invoice):
+	"""Ai được ghi nhận thu bù / hoàn / xác nhận tiền chuyển khoản (2026-12-10): POS MANAGER của chi nhánh, System Manager /
+	Administrator; POS CASHIER của chi nhánh khi là CHỦ CA đang mở của POS Profile của đơn. Trả lý do khi KHÔNG được, None khi được."""
+	rules = _rules()
+	roles = _pos_roles()
+	if rules.scope_block(invoice, roles):
+		return _("Đơn {0} không thuộc chi nhánh của bạn.").format(invoice.name)
+	if rules.is_superuser() or rules.is_pos_manager():
+		return None
+	if roles["cashier"]:
+		shift = rules.open_shift(invoice.pos_profile)
+		if shift and shift.user == frappe.session.user:
+			return None
+		return _("Thu ngân chỉ ghi nhận được trong ca đang mở của chính mình.")
+	return _("Bạn không có quyền ghi nhận thu bù / hoàn tiền (cần POS CASHIER hoặc POS MANAGER).")
+
+
 REVIEW_BLOCK_MSG = (
-	"Đơn {0} đã nhận chuyển khoản {1} ({2}), đang chờ quản lý xử lý (Xác nhận / Hoàn tiền) ở màn Đơn hàng. "
-	"Không thu tiền mặt / hủy đơn này."
+	"Đơn {0} đã nhận chuyển khoản {1} ({2}), đang chờ xử lý ở màn Đơn hàng (Đã thu bù / Xác nhận / Hoàn tiền). "
+	"Không thu tiền mặt / hủy đơn này bằng nút thường."
 )
 
 
@@ -2027,7 +2048,7 @@ def _require_no_pending_review(invoice):
 	"""Q3c (2026-12-10): đơn nháp có tiền chuyển khoản chờ xử lý -> chặn thu tiền mặt / hủy (server, mọi role)."""
 	from ..doctype.sepay.sepay import payment_review_of
 
-	rv = payment_review_of(invoice.get("sepay_payment_log"))
+	rv = payment_review_of(invoice.get("sepay_payment_log"), invoice.docstatus, invoice.name)
 	if rv and rv["pending"] and invoice.docstatus == 0:
 		frappe.throw(_(REVIEW_BLOCK_MSG).format(invoice.name, frappe.format_value(rv["received"], {"fieldtype": "Currency"}),
 			rv["label"]), title=_("Chờ quản lý xử lý"))
@@ -2198,14 +2219,17 @@ def generate_qr(invoice_name):
 
 
 @frappe.whitelist(methods=["POST"])
-def resolve_payment_review(invoice_name, action, reason=None, refund_amount=None, refund_note=None):
-	"""Quản lý xử lý tiền chuyển khoản không tự xác nhận (Q3a / Q3b, 2026-12-10, docs/rules/sepay.md §3e).
+def resolve_payment_review(invoice_name, action, reason=None, amount=None, method=None, note=None, refund_amount=None, refund_note=None):
+	"""Ghi nhận xử lý tiền chuyển khoản lệch / trùng — thu bù và hoàn tiền LÀM TAY ngoài hệ thống (2026-12-10, docs/rules/sepay.md §3f).
 
-	Ai: POS MANAGER của chi nhánh của đơn, System Manager / Administrator. POS CASHIER / KITCHEN bị chặn.
-	action = "confirm": đơn nháp, đã nhận ĐỦ hoặc DƯ -> submit đơn với thanh toán chuyển khoản = tổng đơn; phần dư ghi là đã hoàn
-	  (refund_amount mặc định = phần dư). Người tạo đơn phải còn ca mở (đóng ca của họ mới gom được đơn) — nếu không: báo lỗi.
-	action = "refund": hoàn tiền (làm tay NGOÀI hệ thống) -> ghi số đã hoàn; đơn nháp chuyển Hủy (lý do "Hoàn tiền chuyển khoản").
-	Ghi vết vào sepay_payment_log (người, giờ, lý do bắt buộc, số đã nhận, kết quả, số đã hoàn, ghi chú) + Comment.
+	Ai: POS MANAGER của chi nhánh, System Manager / Administrator; POS CASHIER khi là chủ ca đang mở (_payment_actor_block).
+	action:
+	- "collect" (Đã thu bù): đơn nháp chuyển THIẾU; method cash | bank (bank = chuyển khoản KHÔNG qua SePay — có mã đơn thì SePay tự cộng),
+	  amount <= phần còn thiếu. Đủ tiền -> tự xác nhận (dòng thanh toán thật: chuyển khoản + tiền mặt).
+	- "confirm" (Xác nhận): đơn nháp đã nhận đủ / dư -> submit đúng số cần thu; phần dư -> "Chờ hoàn".
+	- "refund": đơn nháp -> Hoàn tiền + hủy (amount mặc định = đã nhận); đơn đã thanh toán / đã hủy còn "Chờ hoàn" -> Đã hoàn
+	  (amount <= còn chờ hoàn). method cash | bank; hoàn TIỀN MẶT bắt buộc có ca đang mở của POS Profile (trừ vào két ca đó).
+	Lý do bắt buộc. Ghi vết: người, giờ, số tiền, hình thức, ghi chú, ca. refund_amount / refund_note: tên cũ, giữ tương thích.
 	"""
 	from ..doctype.pos_invoice_hooks import order_cancel as OC
 	from ..doctype.pos_invoice_hooks.change_feed import bump
@@ -2213,71 +2237,110 @@ def resolve_payment_review(invoice_name, action, reason=None, refund_amount=None
 	from ..doctype.pos_invoice_hooks.order_rules import user_label
 	from ..doctype.sepay import sepay as SP
 
-	rules = _rules()
-	if not (rules.is_superuser() or rules.is_pos_manager()):
-		frappe.throw(_("Chỉ quản lý (POS MANAGER) được xử lý tiền chuyển khoản cần kiểm tra."), frappe.PermissionError)
-	if action not in (SP.RESOLVE_CONFIRM, SP.RESOLVE_REFUND):
+	if action not in (SP.RESOLVE_CONFIRM, SP.RESOLVE_REFUND, SP.RESOLVE_COLLECT):
 		frappe.throw(_("Thao tác không hợp lệ."))
+	amount = refund_amount if amount in (None, "") else amount
+	note = OC.clean_text(note if note not in (None, "") else refund_note, 300)
 	reason = OC.clean_text(reason, 300)
-	refund_note = OC.clean_text(refund_note, 300)
 	if not reason:
-		frappe.throw(_("Nhập lý do xử lý."))
+		frappe.throw(_("Nhập lý do."))
 	lock_invoice(invoice_name)
 	invoice = frappe.get_doc("POS Invoice", invoice_name)
-	rules.require_scope(invoice, _pos_roles())
-	rv = SP.payment_review_of(invoice.get("sepay_payment_log"))
-	if not rv or not rv["pending"]:
+	block = _payment_actor_block(invoice)
+	if block:
+		frappe.throw(block, frappe.PermissionError)
+	rv = SP.payment_review_of(invoice.get("sepay_payment_log"), invoice.docstatus, invoice.name)
+	if not rv:
 		frappe.throw(_("Đơn {0} không có tiền chuyển khoản cần xử lý.").format(invoice_name))
-	received = flt(rv["received"])
 	fmt = lambda v: frappe.format_value(flt(v), {"fieldtype": "Currency"})  # noqa: E731
+	actor, actor_name = frappe.session.user, user_label(frappe.session.user)
+	shift = _rules().open_shift(invoice.pos_profile)
+	result = {"invoice_name": invoice_name, "action": action}
 
-	if action == SP.RESOLVE_CONFIRM:
-		if invoice.docstatus != 0:
-			frappe.throw(_("Đơn {0} không còn là đơn nháp: chỉ ghi hoàn tiền được.").format(invoice_name))
-		expected = flt(invoice.rounded_total or invoice.grand_total)
-		if received + 0.01 < expected:
-			frappe.throw(_("Khách mới chuyển {0} / cần {1}: không xác nhận được. Hoàn tiền, hoặc chờ khách chuyển bù.").format(
-				fmt(received), fmt(expected)))
+	def money(value, default):
+		value = default if value in (None, "") else flt(value)
+		if not math.isfinite(value) or value <= 0:
+			frappe.throw(_("Số tiền không hợp lệ."))
+		return flt(value, 2)
+
+	def need_method():
+		if method not in SP.ADJ_METHODS:
+			frappe.throw(_("Chọn hình thức: tiền mặt hoặc chuyển khoản."))
+		if method == SP.METHOD_CASH and not shift:
+			frappe.throw(_("Chưa có ca đang mở của chi nhánh: không ghi được tiền mặt (két của ca nào?). Mở ca hoặc chọn chuyển khoản."))
+
+	if action == SP.RESOLVE_COLLECT:
+		if invoice.docstatus != 0 or not rv["pending"]:
+			frappe.throw(_("Chỉ thu bù cho đơn nháp đang chờ xử lý."))
+		shortfall = flt(flt(rv["expected"]) - flt(rv["received"]), 2)
+		if shortfall <= 0.01:
+			frappe.throw(_("Đơn đã nhận đủ tiền: bấm \"Xác nhận\"."))
+		need_method()
 		if not SP._owner_shift_open(invoice):
-			frappe.throw(_("Ca của người tạo đơn ({0}) đã đóng: xác nhận đơn lúc này sẽ không được gộp vào phiếu đóng ca nào. "
-				"Hoàn tiền cho khách, hoặc để người tạo đơn mở ca rồi xác nhận.").format(user_label(invoice.owner)))
-		if rv["kind"] != SP.REVIEW_PRICE:
-			mismatch = price_mismatch(invoice)
-			if mismatch:
-				frappe.throw(_(mismatch) + _(PRICE_MISMATCH_HINT))
-		from ..doctype.pos_invoice_hooks.stock_availability import submit_shortfall
-
-		missing = submit_shortfall(invoice)
-		if missing:
-			frappe.throw(_("Không đủ hàng để xác nhận đơn {0} (thiếu: {1}).").format(invoice_name, ", ".join(missing)))
-		excess = flt(received - expected)
-		refunded = flt(refund_amount) if refund_amount not in (None, "") else max(excess, 0)
-		if abs(refunded - max(excess, 0)) > 0.01:
-			frappe.throw(_("Số hoàn khi xác nhận phải bằng phần khách chuyển dư ({0}).").format(fmt(max(excess, 0))))
-		set_invoice_payment_mode(invoice, frappe.get_doc("POS Profile", invoice.pos_profile), "Bank")
-		for payment in invoice.payments:
-			payment.amount = expected
-		invoice.transaction_ref = (rv.get("transaction_id") or "")[:140]
-		invoice.flags.ignore_permissions = True
-		invoice.save()
-		invoice.submit()
+			frappe.throw(_("Ca của người tạo đơn đã đóng: không thu bù được (đơn sẽ không vào phiếu đóng ca nào). Hoàn tiền + hủy."))
+		value = money(amount, shortfall)
+		if value > shortfall + 0.01:
+			frappe.throw(_("Số thu bù tối đa là phần còn thiếu ({0}).").format(fmt(shortfall)))
+		mode = _resolve_mode_of_payment(frappe.get_doc("POS Profile", invoice.pos_profile),
+			mode_type="Cash" if method == SP.METHOD_CASH else "Bank")
+		SP.record_adjustment(invoice_name, SP.ADJ_COLLECT, method, value, reason, note, actor, actor_name, invoice.pos_profile,
+			shift.name if shift else "", mode["name"])
+		after = SP.payment_review_of(frappe.db.get_value("POS Invoice", invoice_name, "sepay_payment_log"), 0, invoice_name)
+		text = _("Đã thu bù {0} ({1}). Lý do: {2}.{3}").format(fmt(value), _(SP.METHOD_LABELS[method]), reason,
+			(_(" Ghi chú: {0}.").format(note) if note else ""))
+		if after and abs(flt(after["diff"])) <= 0.01:
+			SP.confirm_payment(invoice_name, actor, actor_name, _("Đủ tiền sau thu bù: {0}").format(reason))
+			text += _(" Đủ tiền -> đơn đã xác nhận.")
+		result.update(amount=value, confirmed=abs(flt((after or {}).get("diff", 1))) <= 0.01)
+	elif action == SP.RESOLVE_CONFIRM:
+		res = SP.confirm_payment(invoice_name, actor, actor_name, reason)
+		text = _("Xác nhận: đã nhận {0} / cần {1}.{2} Lý do: {3}.").format(fmt(res["received"]), fmt(res["expected"]),
+			(_(" Dư {0} -> Chờ hoàn.").format(fmt(res["excess"])) if res["excess"] > 0.01 else ""), reason)
+		result.update(excess=res["excess"])
 	else:
-		refunded = flt(refund_amount) if refund_amount not in (None, "") else received
-		if refunded <= 0 or refunded > received + 0.01:
-			frappe.throw(_("Số hoàn phải lớn hơn 0 và không quá số đã nhận ({0}).").format(fmt(received)))
-		if invoice.docstatus == 0:
+		need_method()
+		if invoice.docstatus == 0 and rv["pending"]:
+			value = money(amount, rv["received"])
+			if value > flt(rv["received"]) + 0.01:
+				frappe.throw(_("Số hoàn không quá số đã nhận ({0}).").format(fmt(rv["received"])))
 			OC.cancel_draft(invoice_name, OC.REASON_REFUND_TRANSFER, OC.SOURCE_MANUAL, note=reason)
+			SP.record_resolution(invoice_name, SP.RESOLVE_REFUND, actor, actor_name, reason, rv["received"], excess=rv["received"])
+		else:
+			if rv["refund_due"] <= 0.01:
+				frappe.throw(_("Đơn {0} không còn khoản chờ hoàn.").format(invoice_name))
+			value = money(amount, rv["refund_due"])
+			if value > flt(rv["refund_due"]) + 0.01:
+				frappe.throw(_("Số hoàn không quá số còn chờ hoàn ({0}).").format(fmt(rv["refund_due"])))
+		SP.record_adjustment(invoice_name, SP.ADJ_REFUND, method, value, reason, note, actor, actor_name, invoice.pos_profile,
+			shift.name if (shift and method == SP.METHOD_CASH) else (shift.name if shift else ""))
+		text = _("Đã hoàn {0} ({1}) — làm tay ngoài hệ thống. Lý do: {2}.{3}").format(fmt(value), _(SP.METHOD_LABELS[method]), reason,
+			(_(" Ghi chú: {0}.").format(note) if note else ""))
+		result.update(amount=value)
 
-	actor = frappe.session.user
-	SP.record_resolution(invoice_name, action, actor, user_label(actor), reason, received, refunded, refund_note)
-	outcome = _("Xác nhận") if action == SP.RESOLVE_CONFIRM else _("Hoàn tiền")
 	frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": "POS Invoice", "reference_name": invoice_name,
-		"content": _("Xử lý tiền chuyển khoản ({0}): {1}. Đã nhận {2}, đã hoàn {3}. Lý do: {4}.{5} Bởi {6}.").format(
-			rv["label"], outcome, fmt(received), fmt(refunded), reason, (_(" Ghi chú hoàn: {0}.").format(refund_note) if refund_note else ""),
-			user_label(actor))}).insert(ignore_permissions=True)
+		"content": _("Tiền chuyển khoản ({0}): {1} Bởi {2}.").format(rv["label"], text, actor_name)}).insert(ignore_permissions=True)
 	bump(invoice.pos_profile)
-	return {"invoice_name": invoice_name, "action": action, "received": received, "refunded": refunded,
-		"docstatus": frappe.db.get_value("POS Invoice", invoice_name, "docstatus")}
+	result["docstatus"] = frappe.db.get_value("POS Invoice", invoice_name, "docstatus")
+	result["payment_review"] = SP.payment_review_of(frappe.db.get_value("POS Invoice", invoice_name, "sepay_payment_log"),
+		result["docstatus"], invoice_name)
+	return result
+
+
+@frappe.whitelist()
+def get_shift_payment_adjustments(pos_opening_entry):
+	"""Thu bù / hoàn tiền đã ghi nhận của MỘT ca + khoản "Chờ hoàn" (màn đóng ca, POS Shift Report). Chỉ đọc. Quyền: như đóng ca
+	(thu ngân của ca, quản lý chi nhánh, System Manager / Administrator)."""
+	from ..doctype.sepay.payment_adjust import shift_adjustments
+
+	op = frappe.db.get_value("POS Opening Entry", pos_opening_entry, ["pos_profile", "user"], as_dict=True)
+	if not op:
+		frappe.throw(_("Không tìm thấy ca {0}.").format(pos_opening_entry), frappe.DoesNotExistError)
+	rules = _rules()
+	if not (rules.is_superuser() or op.user == frappe.session.user):
+		roles = _pos_roles()
+		if not roles["manager"] or rules.scope_block(frappe._dict(name=pos_opening_entry, pos_profile=op.pos_profile), roles):
+			frappe.throw(_("Không có quyền xem ca {0}.").format(pos_opening_entry), frappe.PermissionError)
+	return shift_adjustments(pos_opening_entry)
 
 
 # 2026-11-23: bỏ API confirm_pickup (nhả thẻ thủ công). Thẻ tự nhả khi đơn kết thúc / bị hủy (pos_invoice_hooks).

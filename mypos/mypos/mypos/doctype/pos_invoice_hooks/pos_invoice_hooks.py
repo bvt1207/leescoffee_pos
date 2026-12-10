@@ -263,6 +263,9 @@ def before_update_after_submit(doc, method=None):
     from .kitchen_status import guard_manual_edit
 
     guard_manual_edit(doc)
+    from ..sepay.sepay import guard_payment_log
+
+    guard_payment_log(doc)
 
 
 def before_cancel(doc, method=None):
@@ -282,6 +285,9 @@ def validate(doc, method=None):
 
     # Chứng từ trả (is_return) chỉ tạo qua luồng trả đơn của mypos (2026-12-05, docs/rules/returns.md §5).
     guard_return(doc)
+    from ..sepay.sepay import guard_payment_log
+
+    guard_payment_log(doc)  # 2026-12-10: sepay_payment_log chỉ ghi qua API MYPOS
     reapply_total_qty_rules(doc)
     # Giảm trên cả hóa đơn (Pricing Rule apply_on Transaction) + điểm đã đổi, sau CTKM theo món (2026-12-05, options.md §10).
     reapply_transaction_discount(doc)

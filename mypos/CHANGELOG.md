@@ -19,6 +19,10 @@
   - Thử lại có giãn cách khi xung đột khóa (tạo đơn, thu tiền mặt, đổi trạng thái pha chế); hết lượt báo tiếng Việt.
   - Bỏ thẻ HTML trong lý do hủy / kết thúc đơn / trả hàng / xử lý tiền CK; `/order` và `/pos` chặn số lượng nan / inf / quá lớn ("Số lượng không hợp lệ").
   - Thu ngân / quản lý chỉ xem cấu hình, thẻ bàn của chi nhánh được gán (`get_pos_config`, `get_buzzers` với `branch_name`).
+  - Chuyển khoản thiếu / dư (thu bù và hoàn tiền LÀM TAY ngoài hệ thống, ghi nhận trong MYPOS): "Đã thu bù" (tiền mặt / chuyển khoản ngoài SePay,
+    thành dòng thanh toán thật -> POS Closing Entry tự đúng), khách chuyển bù qua SePay đủ thì tự xác nhận, xác nhận đơn dư -> "Chờ hoàn", "Đã hoàn"
+    (tiền mặt gắn ca / chuyển khoản), thu ngân chủ ca + quản lý đều làm được; màn đóng ca + POS Shift Report: hoàn tiền mặt, tiền mặt cần đếm, dư chờ
+    hoàn; cảnh báo đóng ca có danh sách đơn; /order "Đang kiểm tra thanh toán" (ẩn QR); chặn sửa tay nhật ký thanh toán (`docs/rules/sepay.md` §3e–§3f).
   - Đổi điểm: tiền điểm ghi thành dòng "Đổi điểm" âm trong Taxes and Charges (tài khoản chi phí của Loyalty Program), không còn nằm trong
     `discount_amount` → sửa lỗi "Partial Payment" khi đơn vừa đổi điểm vừa có luật giảm hóa đơn. VAT tính trước khi trừ điểm (cần kế toán xác nhận nếu
     quán dùng VAT). Đơn cũ giữ cách ghi cũ (`docs/rules/options.md` §10b).

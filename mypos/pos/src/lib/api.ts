@@ -181,11 +181,12 @@ export const api = {
 	/** Hủy đơn ĐÃ THANH TOÁN (2026-12-07): chỉ quản lý; server kiểm bếp "Chưa làm" + ca đang mở + lý do. */
 	resolvePaymentReview: (p: {
 		invoice_name: string;
-		action: "confirm" | "refund";
+		action: "confirm" | "refund" | "collect";
 		reason: string;
-		refund_amount?: number;
-		refund_note?: string;
-	}) => call<{ invoice_name: string; action: string; received: number; refunded: number; docstatus: number }>("resolve_payment_review", p),
+		amount?: number;
+		method?: "cash" | "bank";
+		note?: string;
+	}) => call<{ invoice_name: string; action: string; docstatus: number }>("resolve_payment_review", p),
 	cancelPaidOrder: (invoice_name: string, reason: string, note?: string) =>
 		call<{ invoice_name: string; cancel_reason: string; paid_by_bank: number; message: string }>(
 			"cancel_paid_order",

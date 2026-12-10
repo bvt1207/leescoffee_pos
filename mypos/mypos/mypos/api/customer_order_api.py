@@ -80,6 +80,8 @@ STAGE_LABELS = {
 	"failed": "Không thực hiện được",
 	"refunded": "Đã hoàn tiền",  # đã trả toàn bộ tại quầy (2026-12-05, docs/rules/returns.md)
 	"processing": "Đang xử lý",  # trạng thái lạ: nhãn an toàn
+	# 2026-12-10: đơn QR đã nhận chuyển khoản nhưng cần nhân viên kiểm tra (lệch số tiền / về sau hết hạn / ...): ẩn QR, không cho chuyển thêm.
+	"checking": "Đang kiểm tra thanh toán",
 }
 KITCHEN_STAGE = {
 	"Chưa làm": "queued",
@@ -94,14 +96,18 @@ STAGE_FALLBACK = "processing"
 # ({shop} = brand_name, thiếu thì "quán"; {phone} = brand_phone); không có số -> bản cũ.
 STAGE_MESSAGES = {
 	"failed": "Quán không thể thực hiện đơn này, vui lòng liên hệ quầy để được hỗ trợ/hoàn tiền. Mã đơn: {invoice}",
+	"checking": "Quán đã nhận chuyển khoản của bạn nhưng cần kiểm tra lại (số tiền hoặc thời gian chưa khớp). Vui lòng KHÔNG chuyển "
+		"thêm và gọi nhân viên tại quầy. Mã đơn: {invoice}",
 }
 STAGE_MESSAGES_WITH_PHONE = {
 	"failed": "Quán không thể thực hiện đơn này. Vui lòng liên hệ {shop} qua {phone} để được hỗ trợ/hoàn tiền. Mã đơn: {invoice}",
+	"checking": "Quán đã nhận chuyển khoản của bạn nhưng cần kiểm tra lại (số tiền hoặc thời gian chưa khớp). Vui lòng KHÔNG chuyển "
+		"thêm và gọi nhân viên tại quầy, hoặc liên hệ {shop} qua {phone}. Mã đơn: {invoice}",
 }
 SHOP_FALLBACK = "quán"
 # Nhóm "Đang xử lý": đơn đang làm / không thực hiện được trong ACTIVE_PAID_HOURS giờ (2026-11-23: bỏ cờ needs_review),
 # sau đó sang Lịch sử (thông điệp liên hệ quán vẫn hiện).
-STAGES_IN_PROGRESS = ("queued", "ready", "processing", "failed")
+STAGES_IN_PROGRESS = ("queued", "ready", "processing", "failed", "checking")
 
 MSG_QR_INVALID = "Mã QR không hợp lệ hoặc đã ngưng sử dụng. Vui lòng quét lại mã tại quán."
 MSG_SESSION = "Phiên đặt món đã hết hạn. Vui lòng quét lại mã QR và đăng nhập."
@@ -460,7 +466,7 @@ def _expires_in(creation):
 
 _ORDER_FIELDS = [
 	"name", "order_type", "docstatus", "status", "custom_kitchen_status", "payment_code",
-	"grand_total", "rounded_total", "currency", "creation", "order_note", "custom_returned_amount",
+	"grand_total", "rounded_total", "currency", "creation", "order_note", "custom_returned_amount", "sepay_payment_log",
 ]
 
 
@@ -485,8 +491,18 @@ def _stage(row):
 	if row.docstatus == 2:
 		return "expired"  # đã hủy (tay / job hết hạn): khách thấy như hết hạn, không thanh toán được nữa
 	if row.docstatus == 0:
+		if _checking(row):
+			return "checking"
 		return "expired" if _expired(row.creation) else "awaiting_payment"
 	return KITCHEN_STAGE.get(row.custom_kitchen_status or "Chưa làm", STAGE_FALLBACK)
+
+
+def _checking(row):
+	"""Đơn nháp đã có tiền chuyển khoản về chờ nhân viên xử lý (sepay.payment_review_of pending)."""
+	from ..doctype.sepay.sepay import payment_review_of
+
+	rv = payment_review_of(row.get("sepay_payment_log"), row.docstatus, row.name)
+	return bool(rv and rv["pending"])
 
 
 def _stage_message(stage, invoice, brand):
@@ -778,6 +794,8 @@ def create_payment_qr(session_token, invoice_name):
 		frappe.throw(_("Đơn đã hủy hoặc hết hạn. Vui lòng đặt lại."))
 	if row.docstatus != 0:
 		frappe.throw(_("Đơn đã được thanh toán."))
+	if _checking(row):
+		frappe.throw(_("Quán đã nhận chuyển khoản cho đơn này và đang kiểm tra. Vui lòng KHÔNG chuyển thêm, gọi nhân viên tại quầy."))
 	if _expired(row.creation):
 		frappe.throw(_("Đơn đã hết hạn thanh toán. Vui lòng đặt lại."))
 
@@ -831,6 +849,14 @@ def get_my_orders(session_token, limit=None):
 		order_by="creation desc",
 		limit=MAX_OPEN_DRAFTS * 5,
 	)
+	# Đơn nháp của khách đã nhận chuyển khoản, đang chờ nhân viên kiểm tra: vẫn hiện (kể cả quá 15 phút) để khách biết gọi nhân viên.
+	from ..doctype.pos_invoice_hooks.order_cancel import REVIEW_LOG_MARKER
+
+	seen = {r.name for r in drafts}
+	drafts += [r for r in frappe.get_all("POS Invoice",
+		filters={"customer": s.customer, "order_channel": CHANNEL_QR, "qr_source": ["in", qr_names], "docstatus": 0,
+			"sepay_payment_log": ["like", f"%{REVIEW_LOG_MARKER}%"], "creation": [">=", add_to_date(now, days=-HISTORY_DAYS)]},
+		fields=_ORDER_FIELDS, order_by="creation desc", limit=10) if r.name not in seen and _checking(r)]
 	paid = frappe.get_all(
 		"POS Invoice",
 		filters={**base, "docstatus": 1, "is_return": 0,

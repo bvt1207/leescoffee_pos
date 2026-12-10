@@ -313,6 +313,15 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       checklist khóa luận CheckList + Phân quyền. **Đã test Pass** (2026-12-07, selfcheck 39/39 + Van duyệt; `33a22e9`). Rule: `mypos/docs/rules/roles.md` §2f.
       Tồn đọng: API đóng ca / trả hàng chạy quyền cao (để thu hẹp quyền Desk); hoàn chuyển khoản làm tay; đóng ca ≥ 10 đơn (job nền) chưa kiểm quyền.
 
+- [ ] mypos (vẫn 0.5.0) — test "phá" hệ thống + đợt sửa (2026-12-09 .. 12-10): bộ `mypos/selfcheck/chaos_*.py` (4 nhóm, chạy riêng); webhook SePay: tiền về
+      sau đóng ca / lệch số tiền giữ nháp + báo quản lý (`c77af57`, Van báo Pass 39/39); đợt 2: kiểm chữ ký trước khi tra đơn, khớp mã trong nội dung, tiền về
+      sau hết hạn QR / thanh toán trùng / giá lệch / nhiều mã, quản lý "Xác nhận" / "Hoàn tiền" ở màn Đơn hàng, khóa thu tiền mặt / hủy ở server, giá phía
+      server (Price List profile, menu chi nhánh, so giá lúc thu tiền), thẻ bàn `<chi nhánh>-<số>` (cần migrate), mở ca thứ hai báo tiếng Việt, thử lại có giãn
+      cách, bỏ thẻ HTML trong lý do, chặn số lượng nan / inf, cấu hình / thẻ bàn chỉ chi nhánh mình. Chờ Van: migrate + test. Rule: `mypos/docs/rules/sepay.md`
+      §3c'–§3e, `roles.md` §2b, §8 (rủi ro đã biết M1 / M2 / H2). Tồn đọng: đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`.
+      Đã push `49eebb0` (Van báo 39/39). Đợt 3 (Van báo 40/40, 2026-12-10): đổi điểm = dòng "Đổi điểm" âm (`options.md` §10b); thu bù / hoàn tiền làm tay + ghi nhận,
+      "Chờ hoàn", đóng ca: tiền mặt cần đếm, POS Shift Report, /order "Đang kiểm tra thanh toán" (`sepay.md` §3e–§3f); `payment_adjust_check` (40 test).
+
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
 Chi tiết thiết kế: `.claude/docs/qr-channel-design.md` (chưa implement)

@@ -30,6 +30,8 @@ from frappe.query_builder import DocType
 from frappe.query_builder import functions as fn
 from frappe.utils import add_days, cint, date_diff, flt, get_datetime, getdate, now_datetime, nowdate
 
+from mypos.mypos.doctype.sepay.payment_adjust import shift_adjustments
+
 MAX_DAYS = 92
 STATUS_ALL = "All"
 GROUP_SHIFT = "Shift"
@@ -206,6 +208,9 @@ def compute(filters):
 		total = sales + returns_amount
 		cash = sum(pay[i.name]["cash"] - flt(i.change_amount) for i in invs)
 		bank = sum(pay[i.name]["bank"] for i in invs)
+		# Thu bù / hoàn tiền làm tay ngoài hệ thống (2026-12-10, docs/rules/sepay.md §3f): hoàn tiền mặt gắn ca -> tiền mặt cần đếm
+		# = Cash (net of change) − hoàn tiền mặt; dư khách chuyển chưa hoàn liệt kê riêng (không phải doanh thu).
+		adj = shift_adjustments(s.opening) or {}
 		for i in invs:
 			if not cint(i.is_return) and i.hour is not None:
 				hourly_count[cint(i.hour)] += 1
@@ -224,6 +229,8 @@ def compute(filters):
 			"start_m": start_m, "end_m": end_m,
 			"invoices": count, "cancelled": _cancelled_count(s), "returns": returns, "returns_amount": returns_amount,
 			"sales": sales, "total": total, "cash": cash, "bank": bank,
+			"cash_refunds": flt(adj.get("cash_refunds")), "cash_to_count": flt(cash - flt(adj.get("cash_refunds"))),
+			"refund_due": flt(adj.get("refund_due_in_shift")),
 			"average": (sales / count) if count else 0,
 		})
 	_mark_checks(rows, now)
@@ -322,6 +329,9 @@ def _money_columns():
 		{"label": _("Net Amount (after returns)"), "fieldname": "total", "fieldtype": "Currency", "width": 150},
 		{"label": _("Cash (net of change)"), "fieldname": "cash", "fieldtype": "Currency", "width": 130},
 		{"label": _("Bank / QR"), "fieldname": "bank", "fieldtype": "Currency", "width": 130},
+		{"label": _("Cash Refunds (manual)"), "fieldname": "cash_refunds", "fieldtype": "Currency", "width": 150},
+		{"label": _("Cash to Count"), "fieldname": "cash_to_count", "fieldtype": "Currency", "width": 130},
+		{"label": _("Overpaid Awaiting Refund"), "fieldname": "refund_due", "fieldtype": "Currency", "width": 170},
 		{"label": _("Average Sale (before returns)"), "fieldname": "average", "fieldtype": "Currency", "width": 150},
 	]
 
@@ -356,10 +366,10 @@ def group_rows(rows, group_by):
 		k = r["start"].date() if key == "day" else r.get(key)
 		g = acc.setdefault(k, {"group": k, "cashier_name": r.get("cashier_name") if key == "cashier" else None,
 			"shifts": 0, "invoices": 0, "cancelled": 0, "returns": 0, "returns_amount": 0.0, "sales": 0.0, "total": 0.0,
-			"cash": 0.0, "bank": 0.0})
+			"cash": 0.0, "bank": 0.0, "cash_refunds": 0.0, "cash_to_count": 0.0, "refund_due": 0.0})
 		g["shifts"] += 1
-		for f in ("invoices", "cancelled", "returns", "returns_amount", "sales", "total", "cash", "bank"):
-			g[f] += r[f]
+		for f in TOTAL_FIELDS:
+			g[f] += r.get(f) or 0
 		members[k].append(r)
 	out = sorted(acc.values(), key=lambda g: str(g["group"] or ""))
 	for g in out:
@@ -368,7 +378,8 @@ def group_rows(rows, group_by):
 	return out
 
 
-TOTAL_FIELDS = ("invoices", "cancelled", "returns", "returns_amount", "sales", "total", "cash", "bank")
+TOTAL_FIELDS = ("invoices", "cancelled", "returns", "returns_amount", "sales", "total", "cash", "bank", "cash_refunds", "cash_to_count",
+	"refund_due")
 
 
 def total_row(rows, group_by=GROUP_SHIFT, shift_rows=None):
@@ -378,7 +389,7 @@ def total_row(rows, group_by=GROUP_SHIFT, shift_rows=None):
 	Nhãn "Total" ở cột đầu (Shift: opening; nhóm: group), trừ Group By Day (cột Date: nhãn chỉ dựng ở formatter .js)."""
 	row = {"is_total_row": 1}
 	for f in TOTAL_FIELDS:
-		row[f] = sum(r[f] for r in rows)
+		row[f] = sum((r.get(f) or 0) for r in rows)
 	row["average"] = (row["sales"] / row["invoices"]) if row["invoices"] else 0
 	row.update(_hours_fields(shift_rows if shift_rows is not None else rows))
 	if group_by == GROUP_SHIFT:

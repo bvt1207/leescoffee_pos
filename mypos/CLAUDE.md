@@ -77,6 +77,9 @@ Nguyên tắc không được vi phạm:
   tiền); thẻ bàn tên nội bộ `<chi nhánh>-<số>` (cần migrate); mở ca thứ hai báo tiếng Việt; thử lại có giãn cách khi xung đột khóa; bỏ thẻ HTML trong lý do;
   chặn số lượng nan / inf; thu ngân / quản lý chỉ xem cấu hình, thẻ bàn chi nhánh mình. Không làm đợt này (rủi ro đã biết, `docs/rules/roles.md` §8): M1 cổng
   role API, M2 đơn trùng /order, H2 tạo POS Invoice qua REST. Chưa xử lý: đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`.
+  Cùng ngày: đổi điểm = dòng "Đổi điểm" âm (TK chi phí Loyalty Program, VAT trước khi trừ điểm; `docs/rules/options.md` §10b); chuyển khoản thiếu / dư:
+  thu bù / hoàn tiền LÀM TAY rồi ghi nhận (thu ngân chủ ca + quản lý), thu bù thành dòng thanh toán thật, "Chờ hoàn", màn đóng ca + POS Shift Report
+  hiện hoàn tiền mặt / tiền mặt cần đếm / dư chờ hoàn (`docs/rules/sepay.md` §3e–§3f); `payment_adjust_check` → 40 test.
 - Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5) — rủi ro đã biết:
   CASHIER phải giữ Create / Submit Sales Invoice và POS Invoice vì ERPNext gộp đơn khi đóng ca + dựng chứng từ trả dưới chính user thu ngân (đã kiểm
   2026-12-07, `docs/rules/roles.md` §2f); muốn thu hẹp cần API đóng ca / trả hàng chạy quyền cao; hoàn chuyển khoản làm tay (Mode of Payment Bank âm) chưa làm; MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);
