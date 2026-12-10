@@ -6,6 +6,8 @@
 ## [Unreleased]
 
 ### Changed
+- Đóng ca song song nhiều chi nhánh gặp lỗi khóa `tabSeries` (MariaDB 1020): form POS Closing Entry báo "Hệ thống đang bận, vui lòng bấm đóng ca lại.";
+  luồng đóng ca không đổi, ghi là rủi ro đã biết (`docs/rules/roles.md` §8 A5a). Cần `bench build --app mypos` + clear-cache.
 - **Đợt sửa sau test "phá" (2026-12-10)** — cần `bench migrate` (MYPOS Buzzer) + restart + `npm run build` + `bench build --app mypos`:
   - Thẻ bàn: tên nội bộ `<chi nhánh>-<số>`, 2 chi nhánh dùng chung số bàn được (thẻ cũ giữ tên).
   - Tiền chuyển khoản cần xử lý: thêm "Tiền về sau hết hạn" (đơn QR quá 15 phút), "Thanh toán trùng" (đơn đã thanh toán), "Giá đơn lệch bảng giá",

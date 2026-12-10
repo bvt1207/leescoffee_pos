@@ -385,6 +385,11 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 - **M2 — đơn trùng ở /order:** bấm đúp / gửi lại song song cùng phiên tạo nhiều đơn nháp (vượt `MAX_OPEN_DRAFTS` khi song song). `chaos_qr` B9 ghi INFO.
 - **H2 — tạo POS Invoice ngoài API MYPOS:** thu ngân (có Create / Submit POS Invoice) tạo + submit đơn qua REST với giá tùy ý. Đường thu tiền của MYPOS
   (`pay_cash`, webhook) đã kiểm giá (Q9) nhưng submit thẳng qua REST thì không. `chaos_perms` D20f ghi INFO.
+- **A5a — đóng ca song song nhiều chi nhánh** (chủ dự án chấp nhận 2026-12-10, không viết API đóng ca riêng, không đổi luồng đóng ca): hai POS Closing
+  Entry submit cùng lúc có thể lỗi MariaDB 1020 "Record has changed since last read in table 'tabSeries'" (ERPNext đánh số chứng từ gộp đơn trong cùng
+  bảng `tabSeries`). [Inference, theo cơ chế rollback theo request của Frappe; sau A5a các kiểm toàn vẹn của `chaos_branches` (GL cân, tổng thanh toán, mỗi profile ≤ 1 ca mở) vẫn PASS] phiếu bị rollback cả giao dịch, không ghi nửa chừng; bấm đóng ca lại là xong. Chưa kiểm trường hợp ca ≥ 10 đơn (ERPNext gộp bằng job nền). Form POS Closing Entry báo tiếng Việt
+  "Hệ thống đang bận, vui lòng bấm đóng ca lại." (`public/js/pos_closing_entry.js`, bắt `QueryDeadlockError` / `QueryTimeoutError` chỉ khi đang ở form
+  này). `chaos_branches` A5a vẫn FAIL có chủ đích (ghi nhận rủi ro).
 
 ## 9. Trả đơn (0.5.0, `returns.md`)
 

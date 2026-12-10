@@ -81,6 +81,7 @@ tuần tự.
 - Mỗi nhóm in PASS / FAIL / INFO; dòng cuối `KẾT QUẢ <nhóm>`. INFO = hành vi ghi nhận, không chấm; nhãn "[không làm đợt này — M1 / M2 / H2]" là rủi ro
   đã biết (`rules/roles.md` §8).
 - Kiểm toàn vẹn sau mỗi nhóm: không nháp rác, tổng thanh toán = tổng đơn, ≤ 1 ca mở / profile, GL Entry của hóa đơn gộp cân, Stock Ledger khớp số bán.
+- `chaos_branches` A5a (đóng ca 2 chi nhánh cùng lúc) FAIL có chủ đích: rủi ro đã biết, chủ dự án chấp nhận 2026-12-10 (`rules/roles.md` §8 A5a) → kết quả mong đợi 61/63.
 - `chaos_branches` A4a (thẻ bàn cùng số 2 chi nhánh) cần `bench migrate` sau khi đổi `MYPOS Buzzer.autoname` (2026-12-10).
 - Dọn sót: `bench --site <site> execute mypos.selfcheck.chaos_common.chaos_cleanup_leftovers`.
 

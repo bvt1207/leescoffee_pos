@@ -318,7 +318,7 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       sau hết hạn QR / thanh toán trùng / giá lệch / nhiều mã, quản lý "Xác nhận" / "Hoàn tiền" ở màn Đơn hàng, khóa thu tiền mặt / hủy ở server, giá phía
       server (Price List profile, menu chi nhánh, so giá lúc thu tiền), thẻ bàn `<chi nhánh>-<số>` (cần migrate), mở ca thứ hai báo tiếng Việt, thử lại có giãn
       cách, bỏ thẻ HTML trong lý do, chặn số lượng nan / inf, cấu hình / thẻ bàn chỉ chi nhánh mình. Chờ Van: migrate + test. Rule: `mypos/docs/rules/sepay.md`
-      §3c'–§3e, `roles.md` §2b, §8 (rủi ro đã biết M1 / M2 / H2). Tồn đọng: đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`.
+      §3c'–§3e, `roles.md` §2b, §8 (rủi ro đã biết M1 / M2 / H2). Đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`: rủi ro đã biết, Van chấp nhận 2026-12-10 (form đóng ca báo tiếng Việt, `roles.md` §8 A5a).
       Đã push `49eebb0` (Van báo 39/39). Đợt 3 (Van báo 40/40, 2026-12-10): đổi điểm = dòng "Đổi điểm" âm (`options.md` §10b); thu bù / hoàn tiền làm tay + ghi nhận,
       "Chờ hoàn", đóng ca: tiền mặt cần đếm, POS Shift Report, /order "Đang kiểm tra thanh toán" (`sepay.md` §3e–§3f); `payment_adjust_check` (40 test).
 

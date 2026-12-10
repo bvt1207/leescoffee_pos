@@ -76,7 +76,7 @@ Nguyên tắc không được vi phạm:
   ở màn Đơn hàng (`pos_api.resolve_payment_review`, `docs/rules/sepay.md` §3d–§3e); giá phía server (Price List của profile, món thuộc menu, so giá lúc thu
   tiền); thẻ bàn tên nội bộ `<chi nhánh>-<số>` (cần migrate); mở ca thứ hai báo tiếng Việt; thử lại có giãn cách khi xung đột khóa; bỏ thẻ HTML trong lý do;
   chặn số lượng nan / inf; thu ngân / quản lý chỉ xem cấu hình, thẻ bàn chi nhánh mình. Không làm đợt này (rủi ro đã biết, `docs/rules/roles.md` §8): M1 cổng
-  role API, M2 đơn trùng /order, H2 tạo POS Invoice qua REST. Chưa xử lý: đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`.
+  role API, M2 đơn trùng /order, H2 tạo POS Invoice qua REST. Đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`: rủi ro đã biết, chấp nhận (form đóng ca báo tiếng Việt "Hệ thống đang bận, vui lòng bấm đóng ca lại."; `docs/rules/roles.md` §8 A5a).
   Cùng ngày: đổi điểm = dòng "Đổi điểm" âm (TK chi phí Loyalty Program, VAT trước khi trừ điểm; `docs/rules/options.md` §10b); chuyển khoản thiếu / dư:
   thu bù / hoàn tiền LÀM TAY rồi ghi nhận (thu ngân chủ ca + quản lý), thu bù thành dòng thanh toán thật, "Chờ hoàn", màn đóng ca + POS Shift Report
   hiện hoàn tiền mặt / tiền mặt cần đếm / dư chờ hoàn (`docs/rules/sepay.md` §3e–§3f); `payment_adjust_check` → 40 test.
