@@ -341,9 +341,18 @@ def check_draft_cancel(pos_profile=None, item_code=None, mode_of_payment=None, p
 			code_g = as_qr(g, 18)
 			amount_g = frappe.db.get_value("POS Invoice", g, "rounded_total") or frappe.db.get_value("POS Invoice", g, "grand_total")
 			_r, err = webhook(code_g, amount_g, "ZZTEST-" + frappe.generate_hash(length=8))
-			ok("7a QR 18 phút (trong đệm 5 phút) -> webhook thanh toán được",
-				err is None and frappe.db.get_value("POS Invoice", g, "docstatus") == 1, f"({err})")
-			cancel_paid(g)
+			# 2026-12-10 (Q6a, docs/rules/sepay.md §3d): đơn QR quá hạn thanh toán (khách đã thấy "Hết hạn") -> KHÔNG tự xác nhận,
+			# giữ nháp + "Tiền về sau hết hạn" cho quản lý (trước: webhook trong 5 phút đệm thanh toán luôn).
+			from mypos.mypos.doctype.sepay.sepay import payment_review_of
+
+			rv = payment_review_of(frappe.db.get_value("POS Invoice", g, "sepay_payment_log"))
+			ok("7a QR 18 phút (trong đệm 5 phút) -> webhook KHÔNG tự xác nhận, giữ nháp + 'Tiền về sau hết hạn'",
+				err is None and frappe.db.get_value("POS Invoice", g, "docstatus") == 0 and rv and rv["kind"] == "qr_expired",
+				f"({err}, {rv})")
+			ok("7a2 job tự hủy bỏ qua đơn này (đã có tiền về cần xử lý)", g not in set(OC._stale_drafts(True, 0)))
+			frappe.set_user("Administrator")
+			P.resolve_payment_review(g, "refund", "ZZTEST dọn 7a", None, "")
+			frappe.db.commit()
 			tid = "ZZTEST-" + frappe.generate_hash(length=8)
 			res, err = webhook(code_q, 50000, tid)
 			r1 = inv(q)

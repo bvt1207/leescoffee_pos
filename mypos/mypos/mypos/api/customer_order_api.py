@@ -18,6 +18,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import re
 import secrets
 import time
@@ -312,8 +313,9 @@ def _rows(items, menus):
 		if not isinstance(item, dict):
 			continue
 		qty = flt(item.get("qty"))
-		if qty != int(qty) or qty < 1 or qty > MAX_QTY_PER_LINE:
-			frappe.throw(_("Số lượng mỗi món phải từ 1 đến {0}.").format(MAX_QTY_PER_LINE))
+		# L1 (2026-12-10): nan / inf trước đây làm int() lỗi -> HTTP 500. Kiểm số hữu hạn TRƯỚC khi so / đổi kiểu.
+		if not math.isfinite(qty) or qty < 1 or qty > MAX_QTY_PER_LINE or qty != int(qty):
+			frappe.throw(_("Số lượng không hợp lệ. Mỗi món từ 1 đến {0}.").format(MAX_QTY_PER_LINE))
 		# Chỉ nhận 3 khóa; luôn có "options" -> đi đường kiểm tra MYPOS Option Group.
 		clean.append(
 			{"item_code": str(item.get("item_code") or "").strip(), "qty": qty, "options": item.get("options") or []}

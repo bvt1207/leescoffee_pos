@@ -3445,3 +3445,23 @@ button.pos-cart-line__main:hover {
 	font-size: 14px;
 	line-height: 1.45;
 }
+
+.pos-order-detail__review-done {
+	margin-top: 6px;
+	font-size: 13px;
+	color: var(--pos-text);
+}
+
+.pos-order-detail__review-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 8px;
+	flex-wrap: wrap;
+}
+
+.pos-confirm .pos-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 13px;
+}

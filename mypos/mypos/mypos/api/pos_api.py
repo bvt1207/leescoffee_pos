@@ -11,6 +11,8 @@ Nguyên tắc (theo CLAUDE.md):
   ERPNext vốn dùng (create/submit), tận dụng sẵn hook của app.
 """
 
+import math
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_system_timezone, getdate, now_datetime, nowdate
@@ -136,6 +138,18 @@ def _require_sale_role():
 			_("Bạn không có quyền thực hiện thao tác bán hàng (cần role POS CASHIER hoặc POS MANAGER)."),
 			frappe.PermissionError,
 		)
+
+
+def _require_own_branch(branch_name):
+	"""A2h (2026-12-10): thu ngân / quản lý chỉ xem cấu hình, thẻ bàn của chi nhánh mình (POS Profile mình thuộc).
+	System Manager / Administrator không giới hạn. branch_name trống -> không kiểm (dùng profile của chính user)."""
+	if not branch_name:
+		return
+	if _rules().is_superuser():
+		return
+	own = frappe.db.get_value("POS Profile", resolve_pos_profile_name(require_membership=True), "branch")
+	if branch_name != own:
+		frappe.throw(_("Bạn chỉ xem được chi nhánh được gán ({0}).").format(own or "-"), frappe.PermissionError)
 
 
 def _get_pos_profile(branch_name=None, require_membership=False):
@@ -317,6 +331,9 @@ def _legacy_input(item, short, field):
 	return None
 
 
+POS_MAX_QTY = 999  # L1 (2026-12-10): chặn số lượng vô lý / nan / inf trước khi tới ERPNext (trước: lỗi SQL "Out of range")
+
+
 def _normalize_items(items):
 	"""Chuẩn hóa danh sách món gửi từ giao diện.
 
@@ -341,6 +358,8 @@ def _normalize_items(items):
 			continue
 
 		qty = flt(item.get("qty"))
+		if not math.isfinite(qty) or qty > POS_MAX_QTY:
+			frappe.throw(_("Số lượng không hợp lệ ({0}). Mỗi món tối đa {1}.").format(str(item.get("qty"))[:20], POS_MAX_QTY))
 		if qty <= 0:
 			continue
 
@@ -654,12 +673,50 @@ def _apply_redemption(invoice, customer, company, redeem_points, walk_in=None):
 			)
 		)
 
-	# 2026-12-05: điểm cộng vào discount_amount CÙNG phần luật giảm trên hóa đơn (apply_transaction_discount), không ghi đè nhau.
+	# 2026-12-10: tiền điểm = MỘT dòng Taxes and Charges kiểu Actual ÂM "Đổi điểm" (không còn nằm trong discount_amount: ERPNext áp lại
+	# luật giảm hóa đơn lúc submit ghi đè discount_amount -> mất phần điểm -> "Partial Payment"). Hạch toán: tài khoản chi phí của
+	# Loyalty Program (chủ dự án chốt "chi phí khuyến mãi"); VAT "On Net Total" tính TRƯỚC khi trừ điểm (docs/rules/options.md §10b).
 	invoice.redeemed_points = redeem
-	apply_transaction_discount(invoice)
-	# Gốc đổi điểm = Grand Total sau luật + phụ thu (dòng Actual). Không cho tổng âm.
+	_apply_points_row(invoice, flt(redeem * flt(info["conversion_factor"]), invoice.precision("grand_total")), info["program"],
+		frappe.get_cached_value("Company", company, "cost_center"))
+	# Gốc đổi điểm = Grand Total sau luật + phụ thu (+ thuế). Không cho tổng âm.
 	if flt(invoice.grand_total) < 0:
 		frappe.throw(_("Số điểm đổi vượt tổng tiền đơn ({0} {1}).").format(pre_total, invoice.currency))
+
+
+POINTS_DESCRIPTION = "Đổi điểm"  # nhận diện dòng Actual âm của tiền điểm (một nơi)
+
+
+def _is_points_row(tax):
+	return tax.charge_type == "Actual" and (tax.description or "") == POINTS_DESCRIPTION
+
+
+def _points_row_amount(invoice):
+	"""Tiền điểm (dương) ghi ở dòng "Đổi điểm"; None = đơn không có dòng này (đơn cũ: điểm nằm trong discount_amount)."""
+	rows = [t for t in invoice.get("taxes") or [] if _is_points_row(t)]
+	return -flt(sum(flt(t.tax_amount) for t in rows)) if rows else None
+
+
+def _apply_points_row(invoice, amount, loyalty_program, default_cost_center=None):
+	"""Đặt ĐÚNG MỘT dòng Actual âm "Đổi điểm" = -amount (cuối bảng thuế, sau VAT / phụ thu). amount <= 0 -> xóa dòng.
+
+	Tài khoản = Loyalty Program.expense_account (bắt buộc), cost center = Loyalty Program.cost_center -> Company.cost_center.
+	ERPNext không tính lại số tiền dòng Actual khi save / submit và loại dòng Actual khỏi số tiền để giảm "Grand Total" của luật giảm
+	hóa đơn (taxes_and_totals.get_total_for_discount_amount) -> phần luật không đổi, tổng giữ nguyên từ nháp tới submit."""
+	others = [t for t in invoice.get("taxes") or [] if not _is_points_row(t)]
+	if flt(amount) <= 0:
+		invoice.set("taxes", others)
+	else:
+		lp = frappe.db.get_value("Loyalty Program", loyalty_program, ["expense_account", "cost_center"], as_dict=True) or {}
+		if not lp.get("expense_account"):
+			frappe.throw(_("Loyalty Program {0} chưa có tài khoản chi phí (Expense Account), chưa đổi điểm được.").format(loyalty_program))
+		row = frappe._dict(charge_type="Actual", description=POINTS_DESCRIPTION, account_head=lp.get("expense_account"),
+			cost_center=lp.get("cost_center") or default_cost_center, rate=0, included_in_print_rate=0, tax_amount=-flt(amount))
+		invoice.set("taxes", others)
+		invoice.append("taxes", row)
+	for i, t in enumerate(invoice.taxes, 1):
+		t.idx = i
+	invoice.calculate_taxes_and_totals()
 
 # ---------------------------------------------------------------------------
 # API giao diện
@@ -672,6 +729,7 @@ def get_pos_config(branch_name=None):
 	roles = _pos_roles()
 	# User chỉ có POS KITCHEN phải thuộc Applicable for Users của POS Profile (D1, 2026-11-25): báo lỗi rõ ràng.
 	kitchen_only = roles["kitchen"] and not roles["cashier"] and not roles["manager"]
+	_require_own_branch(branch_name)
 	profile = _get_pos_profile(branch_name, require_membership=kitchen_only)
 	walk_in = get_walk_in_customer(profile)
 	warnings = _company_warnings(profile)
@@ -746,6 +804,7 @@ def get_buzzers(branch_name=None):
 	"""Danh sách thẻ bàn kèm trạng thái thực tế cho popup chọn thẻ.
 
 	status trả về tính theo đơn còn giữ ("Đang dùng" / "Sẵn sàng"), không theo field status lưu trên thẻ."""
+	_require_own_branch(branch_name)
 	profile = _get_pos_profile(branch_name)
 	branch = getattr(profile, "branch", None)
 	if not branch:
@@ -864,25 +923,37 @@ def create_draft_order(
 	return retry_on_lock_conflict(
 		lambda: _create_draft_order_once(
 			items, order_type, customer_name, mode_of_payment, branch_name, price_list, order_note, buzzer, redeem_points
-		)
+		),
+		message="Máy khác vừa tạo đơn cùng lúc. Vui lòng bấm tạo đơn lại.",
 	)
 
 
-def retry_on_lock_conflict(fn, attempts=3):
+LOCK_RETRY_ATTEMPTS = 6  # M3 (2026-12-10): số lần chạy (lần đầu + thử lại)
+LOCK_RETRY_BASE_SECONDS = 0.15  # giãn cách lần k = base * 2^k + ngẫu nhiên (tối đa ~5 giây tổng)
+LOCK_CONFLICT_MSG = "Máy khác vừa thao tác cùng lúc (khóa dữ liệu). Vui lòng thử lại."
+
+
+def retry_on_lock_conflict(fn, attempts=None, message=None):
 	"""Chạy lại fn trong giao dịch MỚI khi MariaDB báo xung đột khóa (2026-11-29, docs/rules/stock.md §3).
 
 	Hai thu ngân cùng bán một món: người sau đọc khóa sau khi người trước commit; MariaDB bật innodb_snapshot_isolation trả lỗi 1020
 	"Record has changed since last read" (Frappe đổi thành QueryDeadlockError) thay vì đọc bản mới. Rollback rồi chạy lại -> snapshot mới
 	thấy đơn của người trước -> chặn đúng bằng MyposStockError. Hết lượt -> lỗi tiếng Việt.
 	"""
+	import random
+	import time
+
+	attempts = attempts or LOCK_RETRY_ATTEMPTS
 	for attempt in range(attempts):
 		try:
 			return fn()
-		except frappe.QueryDeadlockError:
+		except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
 			frappe.db.rollback()
 			frappe.clear_messages()
 			if attempt == attempts - 1:
-				frappe.throw(_("Máy khác vừa tạo đơn cùng lúc. Vui lòng bấm tạo đơn lại."))
+				frappe.throw(_(message or LOCK_CONFLICT_MSG), title=_("Đang bận"))
+			# Giãn cách tăng dần + ngẫu nhiên: các máy không thử lại cùng thời điểm (M3, 2026-12-10).
+			time.sleep(LOCK_RETRY_BASE_SECONDS * (2 ** attempt) * (0.5 + random.random()))
 
 
 def _create_draft_order_once(
@@ -914,7 +985,8 @@ def _create_draft_order_once(
 	# Mở ca trước, rồi mới tạo đơn (không tự mở ca, 2026-12-07).
 	_require_open_shift(profile)
 	mode = _resolve_mode_of_payment(profile, mode_of_payment)
-	effective_price_list = _require_price_list(price_list)
+	effective_price_list = _require_price_list(price_list, profile)
+	_require_menu_items(rows, effective_price_list)
 	customer = _resolve_customer(profile, customer_name)
 
 	invoice = _build_invoice(profile, rows, order_type, customer, effective_price_list, mode, order_note)
@@ -964,7 +1036,8 @@ def preview_pricing(items, customer=None, price_list=None, redeem_points=0, disp
 
 	profile = _get_pos_profile()
 	mode = _resolve_mode_of_payment(profile)
-	effective_price_list = _require_price_list(price_list)
+	effective_price_list = _require_price_list(price_list, profile)
+	_require_menu_items(rows, effective_price_list)
 	cust = _resolve_customer(profile, customer)
 
 	capture = {} if cint(display) else None
@@ -1040,11 +1113,89 @@ def _pricing_preview(profile, rows, cust, effective_price_list, mode, redeem_poi
 	}
 
 
-def _require_price_list(price_list):
-	"""Price List bắt buộc — lấy từ menu đang chọn, không fallback sang POS Profile."""
+def _require_price_list(price_list, profile=None):
+	"""Price List bắt buộc — lấy từ menu đang chọn, không fallback sang POS Profile.
+
+	2026-12-10 (Q9): có `profile` -> Price List PHẢI là bảng giá bán của POS Profile (client không gửi bảng giá chi nhánh khác được)."""
 	if not price_list:
 		frappe.throw(_("Thiếu Price List của menu."))
-	return str(price_list).strip()
+	price_list = str(price_list).strip()
+	if profile is not None and price_list != (profile.get("selling_price_list") or ""):
+		frappe.throw(_("Bảng giá {0} không phải bảng giá của chi nhánh ({1}). Tải lại menu.").format(
+			price_list, profile.get("selling_price_list") or "-"), title=_("Sai bảng giá"))
+	return price_list
+
+
+def _require_menu_items(rows, price_list):
+	"""Mọi món phải thuộc MYPOS Menu của bảng giá (Q9, 2026-12-10). Món ngoài menu chi nhánh -> không bán."""
+	from ..doctype.mypos_menu.mypos_menu import MYPOSMenu
+
+	allowed = set(MYPOSMenu.menu_item_codes(price_list))
+	for row in rows:
+		code = row.get("item_code")
+		if code not in allowed:
+			name = frappe.db.get_value("Item", code, "item_name") if code else ""
+			frappe.throw(_("Món {0} không có trong menu của chi nhánh.").format(name or code), title=_("Món ngoài menu"))
+
+
+def price_mismatch(invoice):
+	"""Giá đơn lệch bảng giá HIỆN TẠI của POS Profile (Q9, 2026-12-10) -> lý do tiếng Việt; khớp -> None.
+
+	Dựng lại đơn trong bộ nhớ từ món / số lượng / tùy chọn đã lưu bằng CÙNG hàm tạo đơn (_build_invoice: Price List của profile,
+	CTKM theo tổng qty, phụ thu, giảm hóa đơn) rồi so từng dòng bán (đơn giá) + phụ thu + giảm hóa đơn. Hàng tặng do CTKM sinh ra
+	không so. Bắt được: sửa đơn giá / giảm giá dòng qua REST, bảng giá khác, món ngoài menu, Item Price đã đổi sau khi tạo đơn."""
+	import json
+
+	from ..doctype.mypos_menu.mypos_menu import MYPOSMenu
+
+	if cint(invoice.get("is_return")) or not invoice.get("pos_profile"):
+		return None
+	profile = frappe.get_doc("POS Profile", invoice.pos_profile)
+	price_list = profile.get("selling_price_list") or ""
+	if (invoice.get("selling_price_list") or "") != price_list:
+		return _("Đơn {0} dùng bảng giá {1}, khác bảng giá của chi nhánh ({2}).").format(
+			invoice.name, invoice.get("selling_price_list") or "-", price_list or "-")
+	sold = [r for r in invoice.items if not cint(r.get("is_free_item"))]
+	allowed = set(MYPOSMenu.menu_item_codes(price_list))
+	for r in sold:
+		if r.item_code not in allowed:
+			return _("Món {0} không có trong menu của chi nhánh.").format(r.item_name or r.item_code)
+	rows = []
+	for r in sold:
+		row = {"item_code": r.item_code, "qty": flt(r.qty)}
+		raw = r.get("options")
+		if raw not in (None, ""):
+			try:
+				row["options"] = json.loads(raw) or []
+			except (ValueError, TypeError):
+				row["options"] = []
+		else:
+			row["sugar"], row["ice"] = r.get("sugar_level"), r.get("ice_level")
+		rows.append(row)
+	try:
+		fresh = _build_invoice(profile, _normalize_items(rows), invoice.order_type, invoice.customer, price_list,
+			_resolve_mode_of_payment(profile), "")
+	except Exception as exc:  # noqa: BLE001
+		frappe.clear_messages()
+		return _("Không tính lại được giá đơn {0} theo bảng giá hiện tại: {1}").format(invoice.name, str(exc)[:200])
+	fresh_sold = [r for r in fresh.items if not cint(r.get("is_free_item"))]
+	if len(fresh_sold) != len(sold):
+		return _("Đơn {0} không khớp menu hiện tại.").format(invoice.name)
+	for old, new in zip(sold, fresh_sold):
+		if old.item_code != new.item_code or abs(flt(old.qty) - flt(new.qty)) > 0.001:
+			return _("Đơn {0} không khớp menu hiện tại.").format(invoice.name)
+		if abs(flt(old.rate) - flt(new.rate)) > 0.5:
+			return _("Giá món {0} trên đơn ({1}) khác bảng giá hiện tại ({2}).").format(
+				old.item_name or old.item_code, frappe.format_value(flt(old.rate), {"fieldtype": "Currency"}),
+				frappe.format_value(flt(new.rate), {"fieldtype": "Currency"}))
+	if abs(_invoice_surcharge(invoice) - _invoice_surcharge(fresh)) > 0.5:
+		return _("Phụ thu tùy chọn món trên đơn {0} khác bảng giá hiện tại.").format(invoice.name)
+	if abs(discount_parts(invoice)[0] - discount_parts(fresh)[0]) > 0.5:
+		return _("Khuyến mãi trên cả hóa đơn {0} khác quy tắc hiện tại.").format(invoice.name)
+	return None
+
+
+PRICE_MISMATCH_HINT = " Hủy đơn và tạo lại để lấy giá đúng, hoặc nhờ quản lý kiểm tra."
 
 
 def _build_invoice(profile, rows, order_type, customer, price_list, mode, order_note=""):
@@ -1147,7 +1298,8 @@ def apply_transaction_discount(doc):
 	"""
 	if doc.get("is_return") or cint(doc.docstatus) == 2:
 		return
-	points = _points_value(doc)
+	# Đơn mới có dòng "Đổi điểm" (2026-12-10): điểm KHÔNG nằm trong discount_amount. Đơn cũ (không có dòng) giữ cách cũ.
+	points = 0 if _points_row_amount(doc) is not None else _points_value(doc)
 	doc.additional_discount_percentage = 0
 	doc.discount_amount = 0
 	doc.calculate_taxes_and_totals()
@@ -1167,8 +1319,12 @@ def discount_parts(doc):
 	"""Tách discount_amount: (phần luật, phần điểm, nhãn luật). Phần điểm = min(tiền điểm, discount_amount); phần luật = phần còn lại
 	-> luật + điểm luôn đúng bằng discount_amount (không lệch 1 đồng khi làm tròn)."""
 	total = flt(doc.get("discount_amount"))
-	points = min(_points_value(doc), total) if total > 0 else 0.0
-	rule = flt(total - points, doc.precision("discount_amount")) if total > 0 else 0.0
+	row_points = _points_row_amount(doc)
+	if row_points is not None:  # đơn mới: điểm ở dòng "Đổi điểm", discount_amount chỉ còn phần luật
+		points, rule = flt(row_points), flt(total, doc.precision("discount_amount"))
+	else:
+		points = min(_points_value(doc), total) if total > 0 else 0.0
+		rule = flt(total - points, doc.precision("discount_amount")) if total > 0 else 0.0
 	label = ""
 	if rule > 0:
 		names = [d.pricing_rule for d in doc.get("pricing_rules") or [] if d.get("pricing_rule") and not d.get("item_code")
@@ -1850,13 +2006,42 @@ def get_order_detail(invoice_name):
 
 
 def _payment_review(invoice):
+	"""Tiền chuyển khoản cần xử lý / đã xử lý của đơn (mọi trạng thái); kèm can_resolve = người gọi được bấm Xác nhận / Hoàn tiền."""
 	from ..doctype.sepay.sepay import payment_review_of
 
-	return payment_review_of(invoice.get("sepay_payment_log")) if invoice.docstatus == 0 else None
+	rv = payment_review_of(invoice.get("sepay_payment_log"))
+	if rv:
+		rules = _rules()
+		rv["can_resolve"] = bool(rv["pending"] and (rules.is_superuser() or rules.is_pos_manager()))
+		rv["can_confirm"] = bool(rv["can_resolve"] and invoice.docstatus == 0 and rv["diff"] >= -0.01)
+	return rv
+
+
+REVIEW_BLOCK_MSG = (
+	"Đơn {0} đã nhận chuyển khoản {1} ({2}), đang chờ quản lý xử lý (Xác nhận / Hoàn tiền) ở màn Đơn hàng. "
+	"Không thu tiền mặt / hủy đơn này."
+)
+
+
+def _require_no_pending_review(invoice):
+	"""Q3c (2026-12-10): đơn nháp có tiền chuyển khoản chờ xử lý -> chặn thu tiền mặt / hủy (server, mọi role)."""
+	from ..doctype.sepay.sepay import payment_review_of
+
+	rv = payment_review_of(invoice.get("sepay_payment_log"))
+	if rv and rv["pending"] and invoice.docstatus == 0:
+		frappe.throw(_(REVIEW_BLOCK_MSG).format(invoice.name, frappe.format_value(rv["received"], {"fieldtype": "Currency"}),
+			rv["label"]), title=_("Chờ quản lý xử lý"))
 
 
 @frappe.whitelist()
 def pay_cash(invoice_name):
+	"""Thu tiền mặt (xem _pay_cash_once). Xung đột khóa với webhook / máy khác -> thử lại có giãn cách (M3); lượt sau đọc lại đơn:
+	đã thanh toán / đã hủy thì báo lỗi tiếng Việt."""
+	_require_sale_role()
+	return retry_on_lock_conflict(lambda: _pay_cash_once(invoice_name))
+
+
+def _pay_cash_once(invoice_name):
 	"""Thu tiền tại quầy: đặt 1 dòng thanh toán = mode tiền mặt (Cash) của POS Profile của đơn, đúng số tiền, rồi submit.
 
 	Mode lấy theo POS Profile (2026-11-28), không giữ mode gán lúc tạo đơn (đơn cũ có thể mang mode ngoài profile).
@@ -1870,6 +2055,10 @@ def pay_cash(invoice_name):
 
 	if not invoice.pos_profile:
 		frappe.throw(_("Đơn {0} không có POS Profile.").format(invoice_name))
+	_require_no_pending_review(invoice)
+	mismatch = price_mismatch(invoice)
+	if mismatch:
+		frappe.throw(_(mismatch) + _(PRICE_MISMATCH_HINT), title=_("Giá không khớp bảng giá"))
 
 	amount = flt(invoice.rounded_total or invoice.grand_total)
 
@@ -1924,6 +2113,7 @@ def cancel_draft_order(invoice_name, force=0, reason=None, note=None):
 
 	if invoice.docstatus != 0:
 		frappe.throw(_("Đơn {0} đã thanh toán: dùng \"Hủy đơn đã thanh toán\" (quản lý) hoặc \"Trả đơn\".").format(invoice_name))
+	_require_no_pending_review(invoice)
 	# 2026-12-07: người tạo đơn / chủ ca đang mở; nháp của ca cũ chỉ quản lý (order_rules.draft_cancel_block).
 	block = rules.draft_cancel_block(invoice, roles)
 	if block:
@@ -2005,6 +2195,89 @@ def generate_qr(invoice_name):
 	if result and result.get("qr_url"):
 		touch_order(invoice_name, frappe.db.get_value("POS Invoice", invoice_name, "pos_profile"), qr=result)
 	return result
+
+
+@frappe.whitelist(methods=["POST"])
+def resolve_payment_review(invoice_name, action, reason=None, refund_amount=None, refund_note=None):
+	"""Quản lý xử lý tiền chuyển khoản không tự xác nhận (Q3a / Q3b, 2026-12-10, docs/rules/sepay.md §3e).
+
+	Ai: POS MANAGER của chi nhánh của đơn, System Manager / Administrator. POS CASHIER / KITCHEN bị chặn.
+	action = "confirm": đơn nháp, đã nhận ĐỦ hoặc DƯ -> submit đơn với thanh toán chuyển khoản = tổng đơn; phần dư ghi là đã hoàn
+	  (refund_amount mặc định = phần dư). Người tạo đơn phải còn ca mở (đóng ca của họ mới gom được đơn) — nếu không: báo lỗi.
+	action = "refund": hoàn tiền (làm tay NGOÀI hệ thống) -> ghi số đã hoàn; đơn nháp chuyển Hủy (lý do "Hoàn tiền chuyển khoản").
+	Ghi vết vào sepay_payment_log (người, giờ, lý do bắt buộc, số đã nhận, kết quả, số đã hoàn, ghi chú) + Comment.
+	"""
+	from ..doctype.pos_invoice_hooks import order_cancel as OC
+	from ..doctype.pos_invoice_hooks.change_feed import bump
+	from ..doctype.pos_invoice_hooks.order_return import lock_invoice
+	from ..doctype.pos_invoice_hooks.order_rules import user_label
+	from ..doctype.sepay import sepay as SP
+
+	rules = _rules()
+	if not (rules.is_superuser() or rules.is_pos_manager()):
+		frappe.throw(_("Chỉ quản lý (POS MANAGER) được xử lý tiền chuyển khoản cần kiểm tra."), frappe.PermissionError)
+	if action not in (SP.RESOLVE_CONFIRM, SP.RESOLVE_REFUND):
+		frappe.throw(_("Thao tác không hợp lệ."))
+	reason = OC.clean_text(reason, 300)
+	refund_note = OC.clean_text(refund_note, 300)
+	if not reason:
+		frappe.throw(_("Nhập lý do xử lý."))
+	lock_invoice(invoice_name)
+	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	rules.require_scope(invoice, _pos_roles())
+	rv = SP.payment_review_of(invoice.get("sepay_payment_log"))
+	if not rv or not rv["pending"]:
+		frappe.throw(_("Đơn {0} không có tiền chuyển khoản cần xử lý.").format(invoice_name))
+	received = flt(rv["received"])
+	fmt = lambda v: frappe.format_value(flt(v), {"fieldtype": "Currency"})  # noqa: E731
+
+	if action == SP.RESOLVE_CONFIRM:
+		if invoice.docstatus != 0:
+			frappe.throw(_("Đơn {0} không còn là đơn nháp: chỉ ghi hoàn tiền được.").format(invoice_name))
+		expected = flt(invoice.rounded_total or invoice.grand_total)
+		if received + 0.01 < expected:
+			frappe.throw(_("Khách mới chuyển {0} / cần {1}: không xác nhận được. Hoàn tiền, hoặc chờ khách chuyển bù.").format(
+				fmt(received), fmt(expected)))
+		if not SP._owner_shift_open(invoice):
+			frappe.throw(_("Ca của người tạo đơn ({0}) đã đóng: xác nhận đơn lúc này sẽ không được gộp vào phiếu đóng ca nào. "
+				"Hoàn tiền cho khách, hoặc để người tạo đơn mở ca rồi xác nhận.").format(user_label(invoice.owner)))
+		if rv["kind"] != SP.REVIEW_PRICE:
+			mismatch = price_mismatch(invoice)
+			if mismatch:
+				frappe.throw(_(mismatch) + _(PRICE_MISMATCH_HINT))
+		from ..doctype.pos_invoice_hooks.stock_availability import submit_shortfall
+
+		missing = submit_shortfall(invoice)
+		if missing:
+			frappe.throw(_("Không đủ hàng để xác nhận đơn {0} (thiếu: {1}).").format(invoice_name, ", ".join(missing)))
+		excess = flt(received - expected)
+		refunded = flt(refund_amount) if refund_amount not in (None, "") else max(excess, 0)
+		if abs(refunded - max(excess, 0)) > 0.01:
+			frappe.throw(_("Số hoàn khi xác nhận phải bằng phần khách chuyển dư ({0}).").format(fmt(max(excess, 0))))
+		set_invoice_payment_mode(invoice, frappe.get_doc("POS Profile", invoice.pos_profile), "Bank")
+		for payment in invoice.payments:
+			payment.amount = expected
+		invoice.transaction_ref = (rv.get("transaction_id") or "")[:140]
+		invoice.flags.ignore_permissions = True
+		invoice.save()
+		invoice.submit()
+	else:
+		refunded = flt(refund_amount) if refund_amount not in (None, "") else received
+		if refunded <= 0 or refunded > received + 0.01:
+			frappe.throw(_("Số hoàn phải lớn hơn 0 và không quá số đã nhận ({0}).").format(fmt(received)))
+		if invoice.docstatus == 0:
+			OC.cancel_draft(invoice_name, OC.REASON_REFUND_TRANSFER, OC.SOURCE_MANUAL, note=reason)
+
+	actor = frappe.session.user
+	SP.record_resolution(invoice_name, action, actor, user_label(actor), reason, received, refunded, refund_note)
+	outcome = _("Xác nhận") if action == SP.RESOLVE_CONFIRM else _("Hoàn tiền")
+	frappe.get_doc({"doctype": "Comment", "comment_type": "Info", "reference_doctype": "POS Invoice", "reference_name": invoice_name,
+		"content": _("Xử lý tiền chuyển khoản ({0}): {1}. Đã nhận {2}, đã hoàn {3}. Lý do: {4}.{5} Bởi {6}.").format(
+			rv["label"], outcome, fmt(received), fmt(refunded), reason, (_(" Ghi chú hoàn: {0}.").format(refund_note) if refund_note else ""),
+			user_label(actor))}).insert(ignore_permissions=True)
+	bump(invoice.pos_profile)
+	return {"invoice_name": invoice_name, "action": action, "received": received, "refunded": refunded,
+		"docstatus": frappe.db.get_value("POS Invoice", invoice_name, "docstatus")}
 
 
 # 2026-11-23: bỏ API confirm_pickup (nhả thẻ thủ công). Thẻ tự nhả khi đơn kết thúc / bị hủy (pos_invoice_hooks).
@@ -2196,7 +2469,11 @@ def get_kitchen_orders(status=None, limit=100):
 
 @frappe.whitelist()
 def set_kitchen_status(invoice_name, status):
-	"""Đổi trạng thái pha chế, chỉ cho đi tiến từng bước, đúng bước role được phép."""
+	"""Đổi trạng thái pha chế, chỉ cho đi tiến từng bước, đúng bước role được phép. Xung đột khóa -> thử lại (M3, 2026-12-10)."""
+	return retry_on_lock_conflict(lambda: _set_kitchen_status_once(invoice_name, status))
+
+
+def _set_kitchen_status_once(invoice_name, status):
 	roles = _pos_roles()
 	_require_pos_role(roles)
 	if status not in KITCHEN_FLOW:

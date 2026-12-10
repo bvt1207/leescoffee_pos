@@ -146,8 +146,19 @@ export interface MenuGroup {
 
 /** Tiền chuyển khoản về nhưng KHÔNG tự xác nhận (2026-12-10): số tiền lệch hoặc về sau khi ca của người tạo đơn đã đóng.
  * Đơn giữ nháp; quản lý xử lý tay. Server tính từ sepay_payment_log. */
+export interface PaymentReviewResolution {
+	resolution: "confirm" | "refund";
+	by: string;
+	by_name: string;
+	at: string;
+	reason: string;
+	received: number;
+	refunded: number;
+	refund_note: string;
+}
+
 export interface PaymentReview {
-	kind: "amount_mismatch" | "closed_shift";
+	kind: "amount_mismatch" | "closed_shift" | "qr_expired" | "duplicate" | "price_mismatch" | "ambiguous";
 	/** "Chuyển thiếu" | "Chuyển dư" | "Tiền về sau đóng ca" */
 	label: string;
 	/** Tổng tiền đã nhận (các giao dịch cần xử lý). */
@@ -158,6 +169,13 @@ export interface PaymentReview {
 	count: number;
 	transaction_id: string;
 	at: string;
+	/** true = còn tiền về chưa được quản lý xử lý (khóa Thu tiền mặt / Hủy đơn, server cũng chặn). */
+	pending: boolean;
+	/** Lần xử lý gần nhất của quản lý (Xác nhận / Hoàn tiền), null nếu chưa. */
+	resolution: PaymentReviewResolution | null;
+	/** Chỉ ở chi tiết đơn: người gọi được bấm Xác nhận / Hoàn tiền (quản lý của chi nhánh). */
+	can_resolve?: boolean;
+	can_confirm?: boolean;
 }
 
 export interface OrderSummary {

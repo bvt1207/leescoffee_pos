@@ -71,6 +71,11 @@ export default function Orders() {
 	const [detail, setDetail] = useState<OrderDetail | null>(null);
 	const [qr, setQr] = useState<QrInfo | null>(null);
 	const [confirmCancel, setConfirmCancel] = useState(false);
+	// Quản lý xử lý tiền chuyển khoản cần kiểm tra (2026-12-10): Xác nhận / Hoàn tiền.
+	const [reviewAction, setReviewAction] = useState<"confirm" | "refund" | null>(null);
+	const [reviewReason, setReviewReason] = useState("");
+	const [reviewRefund, setReviewRefund] = useState("");
+	const [reviewNote, setReviewNote] = useState("");
 	// Hộp lý do dùng chung: hủy nháp (false) hoặc hủy đơn đã thanh toán (true, chỉ quản lý — server kiểm lại).
 	const [cancelPaid, setCancelPaid] = useState(false);
 	const [notice, setNotice] = useState("");
@@ -347,6 +352,31 @@ export default function Orders() {
 	);
 
 	const isDraft = detail?.docstatus === 0;
+	const reviewPending = !!detail?.payment_review?.pending;
+
+	const openReview = (action: "confirm" | "refund") => {
+		const rv = detail?.payment_review;
+		if (!rv) return;
+		setReviewAction(action);
+		setReviewReason("");
+		setReviewNote("");
+		setReviewRefund(String(action === "confirm" ? Math.max(rv.diff, 0) : rv.received));
+	};
+
+	const submitReview = () =>
+		run(async () => {
+			if (!detail || !reviewAction) return;
+			const name = detail.name;
+			await api.resolvePaymentReview({
+				invoice_name: name,
+				action: reviewAction,
+				reason: reviewReason.trim(),
+				refund_amount: Number(reviewRefund) || 0,
+				refund_note: reviewNote.trim(),
+			});
+			setReviewAction(null);
+			await refresh(name);
+		});
 	const waitingQr = detail?.payment_status === "Đang chờ";
 	// Draft kênh khác QR tự hủy sau pos_draft_auto_cancel_minutes (job backend); QR có hạn riêng.
 	const autoCancelMinutes = config?.pos_draft_auto_cancel_minutes ?? 0;
@@ -516,7 +546,7 @@ export default function Orders() {
 										<ChannelChip channel={o.order_channel} />
 										{o.buzzer_number ? <span className="pos-tag">Bàn #{o.buzzer_number}</span> : null}
 										{o.payment_status === "Đang chờ" ? <span className="pos-tag pos-tag--warn">Chờ QR</span> : null}
-										{o.payment_review ? (
+										{o.payment_review?.pending ? (
 											<span
 												className="pos-tag pos-tag--warn"
 												title={`Đã nhận ${formatMoney(o.payment_review.received, o.currency)} / cần ${formatMoney(o.payment_review.expected, o.currency)}`}
@@ -770,8 +800,8 @@ export default function Orders() {
 								<div className="pos-order-detail__kitchen">Bếp: {detail.custom_kitchen_status}</div>
 							) : null}
 
-							{isDraft && detail.payment_review ? (
-								<div className="pos-order-detail__review" role="alert">
+							{detail.payment_review ? (
+								<div className="pos-order-detail__review" role={detail.payment_review.pending ? "alert" : undefined}>
 									<strong>{detail.payment_review.label}</strong>
 									{": đã nhận chuyển khoản "}
 									<strong>{formatMoney(detail.payment_review.received, detail.currency)}</strong>
@@ -779,10 +809,35 @@ export default function Orders() {
 									{formatMoney(detail.payment_review.expected, detail.currency)}
 									{detail.payment_review.kind === "closed_shift"
 										? " (ca của người tạo đơn đã đóng)"
-										: Math.abs(detail.payment_review.diff) < 0.01
-											? ` (đủ qua ${detail.payment_review.count} lần chuyển)`
-											: ` (${detail.payment_review.diff < 0 ? "thiếu" : "dư"} ${formatMoney(Math.abs(detail.payment_review.diff), detail.currency)})`}
-									{". Đơn chưa được xác nhận, đã báo quản lý xử lý."}
+										: detail.payment_review.kind !== "amount_mismatch"
+											? ""
+											: Math.abs(detail.payment_review.diff) < 0.01
+												? ` (đủ qua ${detail.payment_review.count} lần chuyển)`
+												: ` (${detail.payment_review.diff < 0 ? "thiếu" : "dư"} ${formatMoney(Math.abs(detail.payment_review.diff), detail.currency)})`}
+									{detail.payment_review.pending ? ". Chờ quản lý xử lý." : "."}
+									{detail.payment_review.resolution ? (
+										<div className="pos-order-detail__review-done">
+											{detail.payment_review.resolution.resolution === "confirm" ? "Đã xác nhận" : "Đã hoàn tiền"}
+											{detail.payment_review.resolution.refunded > 0
+												? ` · hoàn ${formatMoney(detail.payment_review.resolution.refunded, detail.currency)}`
+												: ""}
+											{` · ${detail.payment_review.resolution.by_name || detail.payment_review.resolution.by} · ${detail.payment_review.resolution.at}`}
+											{detail.payment_review.resolution.reason ? ` · Lý do: ${detail.payment_review.resolution.reason}` : ""}
+											{detail.payment_review.resolution.refund_note ? ` · ${detail.payment_review.resolution.refund_note}` : ""}
+										</div>
+									) : null}
+									{detail.payment_review.can_resolve ? (
+										<div className="pos-order-detail__review-actions">
+											{detail.payment_review.can_confirm ? (
+												<button type="button" className="pos-btn pos-btn--primary" disabled={busy} onClick={() => openReview("confirm")}>
+													Xác nhận đã nhận tiền
+												</button>
+											) : null}
+											<button type="button" className="pos-btn" disabled={busy} onClick={() => openReview("refund")}>
+												Hoàn tiền
+											</button>
+										</div>
+									) : null}
 								</div>
 							) : null}
 
@@ -797,7 +852,13 @@ export default function Orders() {
 							<div className="pos-order-detail__actions">
 								{isDraft ? (
 									<>
-										<button type="button" className="pos-btn pos-btn--primary" disabled={busy} onClick={payCash}>
+										<button
+											type="button"
+											className="pos-btn pos-btn--primary"
+											disabled={busy || reviewPending}
+											title={reviewPending ? "Đơn đã nhận chuyển khoản, chờ quản lý xử lý" : undefined}
+											onClick={payCash}
+										>
 											Thu tiền mặt
 										</button>
 										<button type="button" className="pos-btn" disabled={busy} onClick={genQr}>
@@ -806,8 +867,14 @@ export default function Orders() {
 										<button
 											type="button"
 											className="pos-btn pos-btn--danger"
-											disabled={busy || detail.can_cancel_draft === false}
-											title={detail.can_cancel_draft === false ? detail.cancel_block_reason : undefined}
+											disabled={busy || detail.can_cancel_draft === false || reviewPending}
+											title={
+												reviewPending
+													? "Đơn đã nhận chuyển khoản: quản lý dùng Hoàn tiền"
+													: detail.can_cancel_draft === false
+														? detail.cancel_block_reason
+														: undefined
+											}
 											onClick={() => openCancel(false)}
 										>
 											Hủy đơn
@@ -909,6 +976,72 @@ export default function Orders() {
 								</button>
 								<button type="button" className="pos-btn pos-btn--danger-solid" disabled={busy || !canCancel} onClick={cancelOrder}>
 									{busy ? "Đang hủy…" : "Hủy đơn"}
+								</button>
+							</div>
+						</div>
+					</div>
+				</div>
+			) : null}
+
+			{reviewAction && detail?.payment_review ? (
+				<div className="pos-modal-backdrop" onClick={() => setReviewAction(null)}>
+					<div className="pos-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+						<div className="pos-modal__header">
+							<h3>
+								{reviewAction === "confirm" ? "Xác nhận đã nhận tiền" : "Hoàn tiền chuyển khoản"} · {shortOrderNo(detail.name)}
+							</h3>
+							<button type="button" className="pos-modal__close" aria-label="Đóng" onClick={() => setReviewAction(null)}>
+								×
+							</button>
+						</div>
+						<div className="pos-confirm">
+							<p>
+								Đã nhận {formatMoney(detail.payment_review.received, detail.currency)} / cần{" "}
+								{formatMoney(detail.payment_review.expected, detail.currency)} ({detail.payment_review.label}).
+								{reviewAction === "confirm"
+									? " Đơn được xác nhận thanh toán chuyển khoản; phần dư (nếu có) ghi là đã hoàn."
+									: " Hoàn tiền làm tay ngoài hệ thống; đơn nháp sẽ chuyển Hủy."}
+							</p>
+							<textarea
+								className="pos-input pos-textarea"
+								rows={2}
+								placeholder="Lý do (bắt buộc)"
+								aria-label="Lý do xử lý"
+								value={reviewReason}
+								onChange={(event) => setReviewReason(event.target.value)}
+								autoFocus
+							/>
+							<label className="pos-field">
+								<span>Số tiền đã hoàn</span>
+								<input
+									className="pos-input"
+									type="number"
+									min={0}
+									step={1000}
+									value={reviewRefund}
+									readOnly={reviewAction === "confirm"}
+									onChange={(event) => setReviewRefund(event.target.value)}
+								/>
+							</label>
+							<input
+								className="pos-input"
+								placeholder="Ghi chú hoàn tiền (tài khoản, mã giao dịch hoàn…)"
+								aria-label="Ghi chú hoàn tiền"
+								value={reviewNote}
+								onChange={(event) => setReviewNote(event.target.value)}
+							/>
+							{error ? <div className="pos-alert pos-alert--error">{error}</div> : null}
+							<div className="pos-confirm__actions">
+								<button type="button" className="pos-btn" onClick={() => setReviewAction(null)}>
+									Đóng
+								</button>
+								<button
+									type="button"
+									className="pos-btn pos-btn--primary"
+									disabled={busy || !reviewReason.trim()}
+									onClick={submitReview}
+								>
+									{busy ? "Đang lưu…" : reviewAction === "confirm" ? "Xác nhận" : "Ghi hoàn tiền"}
 								</button>
 							</div>
 						</div>

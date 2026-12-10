@@ -113,30 +113,57 @@ Payload theo format SePay: `content`/`code`, `transferAmount`, `id`/`referenceCo
 10. Trả `{success, message, invoice_name, payment_code, transaction_id, amount,
     mode_of_payment, invoice_status, docstatus, payment_status}`.
 
+### 3c'. Xác thực TRƯỚC khi tra đơn, khớp mã trong nội dung (2026-12-10, M4 + M5)
+
+- `_authenticate_branch(signed)`: chữ ký HMAC phải khớp secret webhook của MỘT Branch, chạy TRƯỚC khi đọc / tra đơn. Không khớp → 403 chung
+  ("Webhook SePay không hợp lệ.") + đúng 1 Error Log "SePay webhook: chữ ký sai" (chỉ ghi độ dài body, không ghi nội dung) — mã đơn có thật hay
+  không đều cùng phản hồi (không dò được mã). Sau đó `_verify_sepay_signature(invoice)` vẫn kiểm đơn thuộc đúng Branch đó.
+- `_match_invoices(code, content, branch)` — chỉ trong POS Profile của Branch đã xác thực:
+  1. field `code` của SePay; 2. các mã dạng `POS-...-YYYYMMDD-XXXXXX` tìm thấy trong `content` (ngân hàng thêm chữ); 3. cả `content` là mã
+  (chữ thường / bỏ "-"); 4. mã đã chuẩn hóa nằm trong `content` đã chuẩn hóa (bỏ "-" VÀ thêm chữ), đơn 30 ngày gần nhất.
+  ≥ 2 đơn khác nhau → không tự khớp, ghi "Nội dung chuyển khoản có nhiều mã" lên TỪNG đơn + báo quản lý (`_record_ambiguous`).
+- Error Log "Not Found" / lỗi chung cắt ngắn (nội dung ≤ 300 ký tự, thông báo ≤ 500, traceback ≤ 4000).
+
 ### 3d. Tiền về nhưng KHÔNG tự xác nhận (2026-12-10, quyết định chủ dự án)
 
-Hai trường hợp, cùng một hàm `sepay._record_review_payment` (gọi SAU xác thực chữ ký, chỉ với đơn Draft):
+Một hàm `sepay._record_review_payment` (gọi SAU xác thực chữ ký):
 
-| Trường hợp | Điều kiện | Nhãn |
+| Trường hợp (kind) | Điều kiện | Nhãn |
 |---|---|---|
-| Ca đã đóng | `owner` của đơn không còn ca Open trên POS Profile của đơn (`_owner_shift_open`) — kể cả khi người KHÁC đang mở ca | "Tiền về sau đóng ca" |
-| Lệch số tiền | ca còn mở, `|nhận − cần| > 0.01` (QR động theo đơn: chỉ tự xác nhận khi khớp đúng) | "Chuyển thiếu" / "Chuyển dư" / "Đủ tiền (chuyển nhiều lần)" |
+| `closed_shift` | đơn nháp, `owner` không còn ca Open trên POS Profile của đơn (`_owner_shift_open`) — kể cả khi người KHÁC đang mở ca | "Tiền về sau đóng ca" |
+| `qr_expired` (Q6a) | đơn QR khách tự đặt đã quá `QR_PAY_WINDOW_MINUTES` (khách đã thấy "Hết hạn"), job chưa hủy | "Tiền về sau hết hạn" |
+| `amount_mismatch` | ca còn mở, `|nhận − cần| > 0.01` (QR động theo đơn: chỉ tự xác nhận khi khớp đúng) | "Chuyển thiếu" / "Chuyển dư" / "Đủ tiền (chuyển nhiều lần)" |
+| `price_mismatch` (Q9) | giá dòng lệch bảng giá HIỆN TẠI (`pos_api.price_mismatch`, vd. Item Price đổi sau khi sinh QR) | "Giá đơn lệch bảng giá" |
+| `duplicate` (Q6b) | đơn ĐÃ thanh toán (tiền mặt / CK khác) mà tiền CK lại về | "Thanh toán trùng" |
+| `ambiguous` (M5) | nội dung chứa ≥ 2 mã đơn | "Nội dung chuyển khoản có nhiều mã" |
 
-- Đơn giữ **Draft**, không submit, **không đổi owner** (ERPNext gom đơn khi đóng ca theo `owner == closing.user`: submit trong ca người khác làm đơn
-  mồ côi — lỗi thật đã kiểm bằng `chaos_sepay` C18d trước khi sửa).
-- Ghi vào `sepay_payment_log` (JSON có sẵn, không Custom Field mới, không cần migrate) một mục / giao dịch: `{"review": "closed_shift" |
-  "amount_mismatch", "expected", "diff", "transferAmount", "transaction_id", ...}`. Idempotent theo `transaction_id`. Comment trên đơn, Error Log
-  "SePay: tiền về cần xử lý (<kind>)", Notification Log cho quản lý của POS Profile (không có ai → mọi POS MANAGER), `change_feed.bump`.
+- Đơn nháp giữ **Draft**, không submit, **không đổi owner** (ERPNext gom đơn khi đóng ca theo `owner == closing.user`).
+- Đơn nháp đã có mục chờ xử lý: mọi giao dịch MỚI cũng chỉ ghi nhận, cộng dồn (không tự xác nhận).
+- Ghi vào `sepay_payment_log` (JSON có sẵn, không Custom Field mới) một mục / giao dịch: `{"review": <kind>, "expected", "diff", "transferAmount",
+  "transaction_id", ...}`. Idempotent theo `transaction_id`. Comment trên đơn, Error Log (thanh toán trùng giữ tiêu đề cũ "SePay: giao dịch cho đơn
+  đã submit, cần đối soát"), Notification Log cho quản lý của POS Profile (không có ai → mọi POS MANAGER), `change_feed.bump`.
 - Trả `{success: True, needs_review: True, message}` → SePay không gửi lại.
-- `sepay.payment_review_of(log)` → `{kind, label, received (TỔNG các giao dịch), expected, diff, count, transaction_id, at}`;
-  `pos_api.get_orders` (mỗi dòng) và `get_order_detail` (đơn Draft) trả khóa `payment_review` (không trả `sepay_payment_log`).
-  Màn Đơn hàng: thẻ đơn có nhãn cam, chi tiết đơn có khung "đã nhận X / cần Y (thiếu / dư Z)".
+- `sepay.payment_review_of(log)` → `{kind, label, received (TỔNG giao dịch chưa xử lý), expected, diff, count, transaction_id, at, pending,
+  resolution}`; `pos_api.get_orders` (mỗi dòng) và `get_order_detail` (mọi trạng thái, thêm `can_resolve`, `can_confirm`) trả khóa
+  `payment_review` (không trả `sepay_payment_log`). Màn Đơn hàng: nhãn cam trên thẻ đơn (khi `pending`), khung "đã nhận X / cần Y" ở chi tiết.
+- **Khóa ở server (Q3c):** đơn nháp còn mục chờ xử lý → `pay_cash`, `cancel_draft_order` bị chặn với MỌI role ("đang chờ quản lý xử lý").
+  Giao diện cũng khóa nút "Thu tiền mặt" / "Hủy đơn".
 - Job tự hủy (`order_cancel._stale_drafts`) **bỏ qua** đơn có mục `review` (chuỗi `REVIEW_LOG_MARKER`).
-- Đóng ca: KHÔNG chặn thêm; khi lưu phiếu đóng ca, cảnh báo (`order_cancel.closing_warnings`, msgprint) liệt kê đơn QR đã quá hạn chưa hủy (còn
-  nhận webhook trong `QR_CLEANUP_GRACE_MINUTES`) và đơn có tiền về cần xử lý. Đơn QR còn trong 15 phút vẫn chặn như cũ.
-- **Chưa làm (chờ chủ dự án quyết định):** ai được xác nhận thủ công đơn lệch / tiền về sau đóng ca, quy trình hoàn phần dư; hiện quản lý xử lý tay
-  ngoài MYPOS. Nút "Thu tiền mặt" ở màn Đơn hàng không bị khóa với đơn có `payment_review`.
-- Kiểm tra: `mypos/selfcheck/chaos_sepay.py` (C14a1–a11, C18a–e), `sepay_hmac_check` H8 (đổi sang lỗi `payment_status = "Hủy"`).
+- Đóng ca: KHÔNG chặn thêm; khi lưu phiếu đóng ca, cảnh báo (`order_cancel.closing_warnings`) liệt kê đơn QR đã quá hạn chưa hủy và đơn có tiền về
+  cần xử lý. Đơn QR còn trong 15 phút vẫn chặn như cũ.
+
+### 3e. Quản lý xử lý: Xác nhận / Hoàn tiền (2026-12-10, Q3a + Q3b) — `pos_api.resolve_payment_review`
+
+- Ai: **POS MANAGER của chi nhánh của đơn**, System Manager / Administrator. POS CASHIER / KITCHEN → PermissionError. Ở **màn Đơn hàng** (nút
+  "Xác nhận đã nhận tiền" / "Hoàn tiền" trong khung tiền CK; hộp nhập lý do bắt buộc, số tiền hoàn, ghi chú hoàn).
+- `confirm`: chỉ đơn nháp, đã nhận ĐỦ hoặc DƯ; người tạo đơn phải còn ca mở (nếu không: báo lỗi, chỉ hoàn tiền được — tránh đơn mồ côi); giá phải
+  khớp bảng giá (trừ kind `price_mismatch`: xác nhận = chấp nhận giá lúc khách đặt); đủ tồn. Submit đơn với 1 dòng thanh toán Bank = tổng đơn,
+  `transaction_ref` = giao dịch cuối. Phần dư ghi là đã hoàn (bắt buộc bằng đúng phần dư).
+- `refund`: hệ thống KHÔNG tự hoàn tiền — quản lý hoàn tay ngoài hệ thống rồi ghi lại: số hoàn (0 < số ≤ đã nhận), ghi chú. Đơn nháp → Hủy
+  (lý do "Hoàn tiền chuyển khoản"); đơn đã thanh toán (trùng) giữ nguyên, chỉ ghi hoàn.
+- Ghi vết: mục `{"resolution": "confirm" | "refund", by, by_name, at, reason, received, refunded, refund_note}` trong `sepay_payment_log` + Comment.
+  Các mục review trước mục này hết `pending`.
+- Kiểm tra: `mypos/selfcheck/chaos_sepay.py` (C12, C14a1–a11, C14b1–b10, C14d2, C14x, C16c2–c4, C16e–e2, C18a–g), `sepay_hmac_check` H8.
 
 **Webhook KHÔNG tạo Payment Entry**: đặt lại `payments` của invoice (1 dòng, đúng số tiền)
 rồi `save()` và `submit()` — dùng luồng `POS Invoice.payments` gốc của ERPNext.

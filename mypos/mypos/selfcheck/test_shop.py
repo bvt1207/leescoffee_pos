@@ -207,9 +207,10 @@ def zz_test_shop(action="create", tag=None, open_shift=True, quiet=False):
 				"brand_address": "ZZTEST", "sepay_enabled": 1, "sepay_va_account": "ZZTEST0000", "sepay_bank_code": "MB",
 				"sepay_webhook_secret": secrets.token_urlsafe(24)})
 			branch.insert(ignore_permissions=True)
-			for k in (1, 2):  # thẻ bàn (MYPOS Buzzer, tên = buzzer_number, duy nhất toàn site)
-				frappe.get_doc({"doctype": "MYPOS Buzzer", "buzzer_number": f"{t}-B{k}", "branch": t,
-					"status": "Sẵn sàng"}).insert(ignore_permissions=True)
+			buzzers = []
+			for k in (1, 2):  # thẻ bàn (MYPOS Buzzer; từ 2026-12-10 tên nội bộ = "<chi nhánh>-<số>" -> lấy tên thật sau insert)
+				buzzers.append(frappe.get_doc({"doctype": "MYPOS Buzzer", "buzzer_number": f"{t}-B{k}", "branch": t,
+					"status": "Sẵn sàng"}).insert(ignore_permissions=True).name)
 			prof = frappe.get_doc({"doctype": "POS Profile", "company": company, "warehouse": pre["warehouse"],
 				"currency": currency, "selling_price_list": t, "write_off_account": pre["write_off_account"],
 				"write_off_cost_center": pre["cost_center"], "write_off_limit": 1, "cost_center": pre["cost_center"],
@@ -237,7 +238,7 @@ def zz_test_shop(action="create", tag=None, open_shift=True, quiet=False):
 			return {"ok": False, "reason": f"Không dựng được quán thử: {short}"}
 		say(f"Đã dựng quán thử {t} (Company {company}, ca mở: {opening or 'không'})")
 		return {"ok": True, "company": company, "walk_in": walk_in, "mop_cash": pre["mop_cash"], "opening": opening,
-			"buzzers": [f"{t}-B1", f"{t}-B2"], **n}
+			"buzzers": buzzers, **n}
 
 	if action == "create":
 		return create()

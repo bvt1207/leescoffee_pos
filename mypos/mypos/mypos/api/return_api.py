@@ -103,7 +103,9 @@ def return_order(invoice_name, items, reason, request_id):
 	Chứng từ do thu ngân của ca sở hữu (owner) để đóng ca gom được; người thao tác thật ghi ở custom_return_by.
 	"""
 	roles = _require_return_role()
-	reason = (reason or "").strip()
+	from ..doctype.pos_invoice_hooks.order_cancel import clean_text
+
+	reason = clean_text(reason, 1000)  # M7 (2026-12-10): bỏ thẻ HTML trước khi lưu
 	if not reason:
 		frappe.throw(_("Nhập lý do trả hàng."))
 	if len(reason) > R.REASON_MAX:

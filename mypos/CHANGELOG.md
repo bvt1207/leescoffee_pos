@@ -6,6 +6,22 @@
 ## [Unreleased]
 
 ### Changed
+- **Đợt sửa sau test "phá" (2026-12-10)** — cần `bench migrate` (MYPOS Buzzer) + restart + `npm run build` + `bench build --app mypos`:
+  - Thẻ bàn: tên nội bộ `<chi nhánh>-<số>`, 2 chi nhánh dùng chung số bàn được (thẻ cũ giữ tên).
+  - Tiền chuyển khoản cần xử lý: thêm "Tiền về sau hết hạn" (đơn QR quá 15 phút), "Thanh toán trùng" (đơn đã thanh toán), "Giá đơn lệch bảng giá",
+    "Nội dung chuyển khoản có nhiều mã"; khóa Thu tiền mặt / Hủy đơn ở server khi còn tiền CK chờ xử lý; quản lý chi nhánh "Xác nhận" / "Hoàn tiền"
+    ở màn Đơn hàng (`pos_api.resolve_payment_review`, ghi vết người / giờ / lý do / số nhận / số hoàn).
+  - Webhook SePay: kiểm chữ ký với secret các Branch TRƯỚC khi tra đơn (403 chung, 1 Error Log, log cắt ngắn); khớp mã theo field `code` rồi tìm
+    `POS-...` trong nội dung.
+  - Giá: tạo / xem trước đơn chỉ với Price List của POS Profile và món thuộc menu chi nhánh; lúc thu tiền (tiền mặt / webhook / xác nhận) so giá từng
+    dòng với bảng giá hiện tại, lệch thì chặn (tiếng Việt).
+  - Mở ca thứ hai ở chi nhánh khác: thông báo tiếng Việt nêu chi nhánh đang giữ ca.
+  - Thử lại có giãn cách khi xung đột khóa (tạo đơn, thu tiền mặt, đổi trạng thái pha chế); hết lượt báo tiếng Việt.
+  - Bỏ thẻ HTML trong lý do hủy / kết thúc đơn / trả hàng / xử lý tiền CK; `/order` và `/pos` chặn số lượng nan / inf / quá lớn ("Số lượng không hợp lệ").
+  - Thu ngân / quản lý chỉ xem cấu hình, thẻ bàn của chi nhánh được gán (`get_pos_config`, `get_buzzers` với `branch_name`).
+  - Đổi điểm: tiền điểm ghi thành dòng "Đổi điểm" âm trong Taxes and Charges (tài khoản chi phí của Loyalty Program), không còn nằm trong
+    `discount_amount` → sửa lỗi "Partial Payment" khi đơn vừa đổi điểm vừa có luật giảm hóa đơn. VAT tính trước khi trừ điểm (cần kế toán xác nhận nếu
+    quán dùng VAT). Đơn cũ giữ cách ghi cũ (`docs/rules/options.md` §10b).
 - **Webhook SePay — tiền về nhưng không tự xác nhận** (thay đổi hành vi, `docs/rules/sepay.md` §3d): đơn Draft mà ca của người tạo đã đóng → giữ nháp,
   gắn "Tiền về sau đóng ca" (không submit, không đổi owner); số tiền lệch (thiếu / dư) → giữ nháp, ghi số tiền thực nhận. Cả hai: ghi vào
   `sepay_payment_log`, Comment, báo quản lý, trả `needs_review` (trước: ném lỗi, SePay gửi lại, đơn không có dấu vết; đơn submit trong ca người khác

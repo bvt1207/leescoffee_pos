@@ -184,7 +184,9 @@ def set_terminal(invoice, outcome, reason=None, note=None):
 	if outcome not in KITCHEN_TERMINAL_STATUSES:
 		frappe.throw(_("Trạng thái kết thúc không hợp lệ: {0}.").format(outcome))
 	actor = frappe.session.user
-	text = "; ".join(x.strip() for x in (reason or "", note or "") if x and x.strip())
+	from .order_cancel import clean_text
+
+	text = "; ".join(x for x in (clean_text(reason, 300), clean_text(note, 300)) if x)  # M7: bỏ thẻ HTML
 	previous = invoice.custom_kitchen_status or KS_TODO
 	invoice.custom_kitchen_status = outcome
 	invoice.kitchen_completed_by = actor

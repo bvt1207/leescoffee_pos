@@ -67,6 +67,22 @@ liệt kê cả Bin / Product Bundle `ZZTEST*` còn sót. `stock_oversell_check`
 rồi rollback ngay (không commit); C4 mở 2 kết nối DB bằng thread — không dựng được thì in "CHƯA KIỂM CHỨNG: phần song song" và chạy dự phòng
 tuần tự.
 
+### 1b. Test "phá" hệ thống (`chaos_*.py`, 2026-12-10) — chạy riêng, KHÔNG nằm trong `check_everything`
+
+| Script → hàm | Nhóm |
+|---|---|
+| `chaos_branches.check_chaos_branches` | A: 3 chi nhánh bán song song (thread), thao tác chéo chi nhánh qua API, mở ca (1 user 2 chi nhánh — thông báo tiếng Việt, bấm đúp), thẻ bàn cùng số 2 chi nhánh, đóng ca song song, đóng ca khi còn đơn dở / 2 lần / qua ngày |
+| `chaos_qr.check_chaos_qr` | B: /order khi chưa mở ca / ca đã đóng, token QR / phiên bị sửa / hết hạn, gửi đơn 2 lần, món / số lượng / giá giả từ client, Guest gọi API nhân viên |
+| `chaos_sepay.check_chaos_sepay` | C: chữ ký / JSON / trường dài, trùng giao dịch (song song), số tiền lệch + quản lý xử lý, nội dung có chữ ngân hàng / nhiều mã, chéo chi nhánh, tiền về sau hủy / trả / tiền mặt / hết hạn / đóng ca, đồng thời với thu tiền mặt / hủy |
+| `chaos_perms.check_chaos_perms` | D: ma trận vai trò × endpoint (execute_cmd như HTTP), sửa REST, hủy song song pha chế, chuỗi độc hại, làm tròn VND, quanh 00:00, giá phía server |
+| `chaos_common` | hạ tầng (Ctx: quán thử, user tạm `zz.test.chaos.*`, gọi API như HTTP, webhook ký HMAC, chạy song song, kiểm toàn vẹn, dọn) + `chaos_cleanup_leftovers()` dọn dữ liệu sót |
+
+- Mỗi nhóm in PASS / FAIL / INFO; dòng cuối `KẾT QUẢ <nhóm>`. INFO = hành vi ghi nhận, không chấm; nhãn "[không làm đợt này — M1 / M2 / H2]" là rủi ro
+  đã biết (`rules/roles.md` §8).
+- Kiểm toàn vẹn sau mỗi nhóm: không nháp rác, tổng thanh toán = tổng đơn, ≤ 1 ca mở / profile, GL Entry của hóa đơn gộp cân, Stock Ledger khớp số bán.
+- `chaos_branches` A4a (thẻ bàn cùng số 2 chi nhánh) cần `bench migrate` sau khi đổi `MYPOS Buzzer.autoname` (2026-12-10).
+- Dọn sót: `bench --site <site> execute mypos.selfcheck.chaos_common.chaos_cleanup_leftovers`.
+
 ## 2. Điều kiện nền và cách tạo
 
 `check_prereq` in từng mục OK / THIẾU (chặn) / CẢNH BÁO (không chặn). Thiếu mục chặn → mọi test "quán thử" **SKIP có lý do**.

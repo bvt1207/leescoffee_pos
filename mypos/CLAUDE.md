@@ -70,6 +70,13 @@ Nguyên tắc không được vi phạm:
   hủy đơn đã thanh toán chỉ qua `cancel_paid_order` (POS MANAGER khi Chưa làm + ca đang mở; quản trị bỏ qua điều kiện; lý do bắt buộc; Cancel chuẩn bị
   chặn); trả hàng chỉ chủ ca + quản lý; phạm vi chi nhánh cho 7 API; `sepay.generate_qr_for_invoice` bỏ whitelist; bỏ Create / Submit POS Invoice Merge
   Log của CASHIER (đã kiểm bằng đóng ca thật). `invoice_lifecycle_check` → 39 test. Nâng cấp: migrate + clear-cache + `npm run build` + `bench build --app mypos` + restart.
+- 2026-12-10 (vẫn 0.5.0): **đợt sửa sau test "phá"** (`mypos/selfcheck/chaos_*.py`, chạy riêng; `docs/testing.md` §1b): webhook SePay kiểm chữ ký với secret
+  các Branch TRƯỚC khi tra đơn, khớp mã theo `code` rồi tìm `POS-...` trong nội dung; tiền về không tự xác nhận (sau đóng ca / sau hết hạn QR / lệch số tiền /
+  giá lệch / thanh toán trùng / nhiều mã) → giữ nháp, ghi lên đơn, báo quản lý, khóa Thu tiền mặt / Hủy ở server; quản lý chi nhánh "Xác nhận" / "Hoàn tiền"
+  ở màn Đơn hàng (`pos_api.resolve_payment_review`, `docs/rules/sepay.md` §3d–§3e); giá phía server (Price List của profile, món thuộc menu, so giá lúc thu
+  tiền); thẻ bàn tên nội bộ `<chi nhánh>-<số>` (cần migrate); mở ca thứ hai báo tiếng Việt; thử lại có giãn cách khi xung đột khóa; bỏ thẻ HTML trong lý do;
+  chặn số lượng nan / inf; thu ngân / quản lý chỉ xem cấu hình, thẻ bàn chi nhánh mình. Không làm đợt này (rủi ro đã biết, `docs/rules/roles.md` §8): M1 cổng
+  role API, M2 đơn trùng /order, H2 tạo POS Invoice qua REST. Chưa xử lý: đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`.
 - Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5) — rủi ro đã biết:
   CASHIER phải giữ Create / Submit Sales Invoice và POS Invoice vì ERPNext gộp đơn khi đóng ca + dựng chứng từ trả dưới chính user thu ngân (đã kiểm
   2026-12-07, `docs/rules/roles.md` §2f); muốn thu hẹp cần API đóng ca / trả hàng chạy quyền cao; hoàn chuyển khoản làm tay (Mode of Payment Bank âm) chưa làm; MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);

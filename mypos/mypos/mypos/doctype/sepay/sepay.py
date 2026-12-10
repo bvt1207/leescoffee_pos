@@ -2,6 +2,7 @@ import frappe
 from frappe import _
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from datetime import datetime
@@ -149,16 +150,18 @@ def sepay_webhook():
     try:
         # 0. Có đủ header chữ ký + timestamp còn hạn + chưa xử lý (chống phát lại) — TRƯỚC khi đọc DB.
         signed = _check_signature_headers()
+        # 0b. (2026-12-10, M4) Chữ ký phải khớp secret của MỘT Branch TRƯỚC khi tra đơn: request giả -> 403 chung, 1 Error Log,
+        #     không lộ mã đơn có tồn tại hay không.
+        auth_branch = _authenticate_branch(signed)
 
         # 1. Đọc JSON theo format SePay
         payload = frappe.request.get_json(silent=True) or {}
 
-        if not payload:
+        if not payload or not isinstance(payload, dict):
             frappe.throw(_("Không có dữ liệu JSON từ SePay"))
 
-        content = str(
-            payload.get("content") or payload.get("code") or ""
-        ).strip()
+        code_field = str(payload.get("code") or "").strip()
+        content = str(payload.get("content") or "").strip() or code_field
 
         amount = flt(payload.get("transferAmount") or 0)
 
@@ -183,38 +186,27 @@ def sepay_webhook():
                 "message": "Không phải giao dịch chuyển tiền vào",
             }
 
-        # 2. Chuẩn hóa mã để bỏ qua dấu gạch ngang, khoảng trắng
-        def normalize_code(value):
-            return "".join(
-                char
-                for char in str(value or "").upper()
-                if char.isalnum()
-            )
+        # 2-3. Tìm đơn (2026-12-10, M5): field `code` trước; không có / không khớp -> tìm mã POS-... trong `content` (kể cả khi ngân hàng
+        #      thêm chữ hoặc bỏ dấu "-"). Chỉ trong chi nhánh đã xác thực. Nhiều mã khác nhau -> không tự khớp, gắn cờ cho quản lý.
+        matches = _match_invoices(code_field, content, auth_branch)
 
-        normalized_content = normalize_code(content)
-
-        # 3. Tìm POS Invoice theo payment_code (Draft HOẶC đã submit, để retry của SePay
-        #    nhận được phản hồi idempotent). Không quét toàn bảng: xem _find_invoice_by_code.
-        matched_invoice = _find_invoice_by_code(content, normalized_content)
-
-        if not matched_invoice:
+        if not matches:
             frappe.log_error(
                 title="SePay POS Invoice Not Found",
-                message=(
-                    f"content={content}\n"
-                    f"normalized_content={normalized_content}"
-                ),
+                message=f"branch={auth_branch}\ncode={code_field[:120]}\ncontent={content[:300]}",
             )
             frappe.throw(
                 _("Không tìm thấy POS Invoice có payment_code khớp với nội dung SePay")
             )
 
+        if len(matches) > 1:
+            return _record_ambiguous(matches, payload, transaction_id, amount)
+
         invoice = frappe.get_doc(
-            "POS Invoice", matched_invoice.name
+            "POS Invoice", matches[0]
         )
 
-        # 3b. Xác thực webhook đến từ SePay (chữ ký HMAC bằng secret của Branch của đơn).
-        #     Mọi nhánh bên dưới (kể cả phản hồi idempotent) chỉ chạy SAU bước này.
+        # 3b. Đơn phải thuộc đúng Branch đã xác thực (secret của Branch của đơn). Ghi nhớ chữ ký (chống phát lại) sau commit.
         _verify_sepay_signature(invoice, signed)
 
         # 3a. Đơn đã hủy (docstatus 2: hủy tay / job hết hạn) mà tiền vẫn về -> đánh dấu trên chính đơn,
@@ -237,26 +229,12 @@ def sepay_webhook():
                     "invoice_name": invoice.name,
                     "already_processed": True,
                 }
-            # Đơn đã submit nhưng giao dịch khác (khách chuyển 2 lần, hoặc đơn đã thu tiền mặt):
-            # ghi log để đối soát/hoàn tiền thủ công. Trả success để SePay không retry mãi;
-            # không trả dữ liệu đơn/khách, không xác nhận lại.
-            frappe.log_error(
-                title="SePay: giao dịch cho đơn đã submit, cần đối soát",
-                message=(
-                    f"invoice={invoice.name}\n"
-                    f"payment_status={invoice.payment_status}\n"
-                    f"transaction_ref_da_luu={invoice.transaction_ref}\n"
-                    f"transaction_id_moi={transaction_id}\n"
-                    f"amount={amount}\ncontent={content}\n"
-                    f"gateway={payload.get('gateway')}\n"
-                    f"transactionDate={payload.get('transactionDate')}"
-                ),
-            )
-            return {
-                "success": True,
-                "needs_review": True,
-                "message": "Mã thanh toán đã được sử dụng; giao dịch được ghi nhận để đối soát.",
-            }
+            # Đơn đã submit nhưng giao dịch khác (khách chuyển 2 lần, hoặc đơn đã thu tiền mặt) -> "Thanh toán trùng" (2026-12-10, Q6b):
+            # ghi lên đơn + Comment + báo quản lý (trước: chỉ Error Log). Không xác nhận lại, không trả dữ liệu đơn.
+            res = _record_review_payment(invoice, payload, transaction_id, amount,
+                flt(invoice.rounded_total or invoice.grand_total), REVIEW_DUPLICATE)
+            res["message"] = "Mã thanh toán đã được sử dụng; giao dịch được ghi nhận để đối soát."
+            return res
 
         # 3c. Đơn Draft: LUÔN đi tiếp (khớp số tiền, ghi thanh toán, submit). Không có nhánh
         #     already_processed nào cho Draft. transaction_id đã có trên đơn khác chỉ ghi cảnh báo
@@ -284,8 +262,19 @@ def sepay_webhook():
         # 5a. Ca của người tạo đơn đã đóng (2026-12-10, docs/rules/sepay.md §3d): KHÔNG submit (ERPNext gom đơn theo owner ->
         #     đơn sẽ mồ côi nếu submit trong ca người khác, hoặc lỗi khi không có ca mở). Giữ Draft, ghi "Tiền về sau đóng ca",
         #     báo quản lý xử lý tay. Không đổi owner.
+        # 5-. Đơn đang chờ quản lý xử lý (đã có tiền về trước đó): mọi giao dịch mới cũng chỉ ghi nhận, cộng dồn (không tự xác nhận).
+        pending = payment_review_of(invoice.get("sepay_payment_log"))
+        if pending and pending["pending"]:
+            return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount,
+                pending["kind"] if pending["kind"] != REVIEW_DUPLICATE else REVIEW_AMOUNT)
+
         if not _owner_shift_open(invoice):
             return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, REVIEW_CLOSED_SHIFT)
+
+        # 5a'. Đơn QR khách tự đặt đã quá hạn thanh toán (QR_PAY_WINDOW_MINUTES, khách đã thấy "Hết hạn") nhưng job chưa hủy
+        #      (2026-12-10, Q6a): không tự xác nhận, gắn "Tiền về sau hết hạn" cho quản lý.
+        if _qr_expired(invoice):
+            return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, REVIEW_EXPIRED)
 
         # 5b. Số tiền lệch (thiếu / dư, 2026-12-10): chỉ tự xác nhận khi khớp đúng. Lệch -> giữ Draft, ghi số tiền thực nhận
         #     lên đơn (màn Đơn hàng hiện), báo quản lý. Trước đây chỉ ném lỗi + Error Log (SePay gửi lại, đơn không có dấu vết).
@@ -342,6 +331,14 @@ def sepay_webhook():
 
         # 7b. Thiếu tồn khi submit (Q4, 2026-11-29): tiền đã về nhưng ERPNext sẽ từ chối submit vì tồn bị trừ ngoài POS
         #     sau khi đơn giữ chỗ. Không submit, giữ đơn Draft, ghi nhận để quản lý xử lý; trả success để SePay không gửi lại.
+        # 7a. Giá các dòng phải khớp bảng giá hiện tại của POS Profile (2026-12-10, Q9): lệch -> không tự xác nhận.
+        from ...api.pos_api import price_mismatch
+
+        with _as_system_user():  # dựng lại đơn trong bộ nhớ cần quyền Account (webhook chạy dưới Guest)
+            mismatch = price_mismatch(invoice)
+        if mismatch:
+            return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, REVIEW_PRICE)
+
         from ..pos_invoice_hooks.stock_availability import submit_shortfall
 
         missing = submit_shortfall(invoice)
@@ -379,7 +376,7 @@ def sepay_webhook():
     except Exception as e:
         frappe.log_error(
             title="SePay POS Webhook Error",
-            message=f"{str(e)}\n{frappe.get_traceback()}",
+            message=f"{str(e)[:500]}\n{frappe.get_traceback()[-4000:]}",
         )
         frappe.throw(
             _("Lỗi xử lý webhook SePay: {0}").format(str(e))
@@ -471,6 +468,24 @@ def _record_late_payment(invoice, payload, transaction_id, amount):
 # Ghi trong sepay_payment_log (JSON có sẵn, không cần Custom Field mới): mỗi giao dịch một mục có khóa "review".
 REVIEW_CLOSED_SHIFT = "closed_shift"
 REVIEW_AMOUNT = "amount_mismatch"
+REVIEW_EXPIRED = "qr_expired"  # đơn QR khách tự đặt đã quá hạn thanh toán (Q6a)
+REVIEW_DUPLICATE = "duplicate"  # đơn đã thanh toán (tiền mặt / CK khác) mà tiền CK lại về (Q6b)
+REVIEW_PRICE = "price_mismatch"  # giá dòng lệch bảng giá hiện tại (Q9)
+REVIEW_AMBIGUOUS = "ambiguous"  # nội dung chuyển khoản chứa nhiều mã đơn (M5)
+# Kind chặn tiền mặt / hủy nháp cho tới khi quản lý xử lý (đơn Draft). Đơn đã thanh toán (trùng) chỉ cần ghi hoàn.
+REVIEW_LABELS = {
+    REVIEW_CLOSED_SHIFT: "Tiền về sau đóng ca",
+    REVIEW_EXPIRED: "Tiền về sau hết hạn",
+    REVIEW_DUPLICATE: "Thanh toán trùng",
+    REVIEW_PRICE: "Giá đơn lệch bảng giá",
+    REVIEW_AMBIGUOUS: "Nội dung chuyển khoản có nhiều mã",
+}
+REVIEW_LOG_TITLES = {
+    # Giữ tiêu đề cũ cho thanh toán trùng (selfcheck order_qr_selftest 8g2 đếm tiêu đề này).
+    REVIEW_DUPLICATE: "SePay: giao dịch cho đơn đã submit, cần đối soát",
+}
+RESOLVE_CONFIRM = "confirm"
+RESOLVE_REFUND = "refund"
 # Chuỗi có trong JSON (json.dumps mặc định) -> lọc SQL nhanh (job tự hủy bỏ qua đơn có mục này). Khai ở order_cancel (một nơi).
 from ..pos_invoice_hooks.order_cancel import REVIEW_LOG_MARKER  # noqa: E402
 
@@ -486,40 +501,102 @@ def _owner_shift_open(invoice):
 
 
 def review_label(kind, diff=0):
-    if kind == REVIEW_CLOSED_SHIFT:
-        return _("Tiền về sau đóng ca")
+    if kind in REVIEW_LABELS:
+        return _(REVIEW_LABELS[kind])
     if abs(flt(diff)) <= 0.01:
         return _("Đủ tiền (chuyển nhiều lần)")  # chuyển thiếu rồi chuyển bù: vẫn không tự xác nhận, quản lý xử lý
     return _("Chuyển thiếu") if flt(diff) < 0 else _("Chuyển dư")
 
 
-def payment_review_of(log_text):
-    """Mục "tiền về cần xử lý" từ sepay_payment_log -> {kind, label, received, expected, diff, count, transaction_id, at} | None.
+def _parse_log(log_text):
+    try:
+        log = _json.loads(log_text or "[]")
+    except (ValueError, TypeError):
+        return []
+    return [e for e in (log if isinstance(log, list) else [log]) if isinstance(e, dict)]
 
-    received = TỔNG tiền các giao dịch cần xử lý (khách có thể chuyển nhiều lần); diff = received - expected của mục mới nhất."""
+
+def payment_review_of(log_text):
+    """Tiền về cần xử lý từ sepay_payment_log -> dict | None.
+
+    {kind, label, received, expected, diff, count, transaction_id, at, pending, resolution}
+    - Chỉ tính các mục "review" SAU lần xử lý gần nhất (mục "resolution"); pending = còn mục chưa xử lý.
+    - received = TỔNG tiền các giao dịch đó; diff = received - expected (mục mới nhất).
+    - resolution = lần xử lý gần nhất {action, by, at, reason, received, refunded, refund_note} (giữ cả khi đã hết pending).
+    None khi đơn chưa từng có mục review."""
     if not log_text or REVIEW_LOG_MARKER not in log_text:
         return None
-    try:
-        log = _json.loads(log_text)
-    except (ValueError, TypeError):
+    log = _parse_log(log_text)
+    if not any(e.get("review") for e in log):
         return None
-    entries = [e for e in (log if isinstance(log, list) else [log]) if isinstance(e, dict) and e.get("review")]
-    if not entries:
-        return None
-    last = entries[-1]
-    received = flt(sum(flt(e.get("transferAmount")) for e in entries))
+    last_res_idx, resolution = -1, None
+    for i, e in enumerate(log):
+        if e.get("resolution"):
+            last_res_idx, resolution = i, e
+    entries = [e for e in log[last_res_idx + 1:] if e.get("review")]
+    shown = entries or [e for e in log if e.get("review")]
+    last = shown[-1]
+    received = flt(sum(flt(e.get("transferAmount")) for e in shown))
     expected = flt(last.get("expected"))
-    kind = REVIEW_CLOSED_SHIFT if any(e.get("review") == REVIEW_CLOSED_SHIFT for e in entries) else REVIEW_AMOUNT
+    kinds = [e.get("review") for e in shown]
+    kind = next((k for k in (REVIEW_CLOSED_SHIFT, REVIEW_EXPIRED, REVIEW_DUPLICATE, REVIEW_PRICE, REVIEW_AMBIGUOUS) if k in kinds),
+        REVIEW_AMOUNT)
     diff = received - expected
-    return {
+    out = {
         "kind": kind,
         "label": review_label(kind, diff),
         "received": received,
         "expected": expected,
         "diff": diff,
-        "count": len(entries),
+        "count": len(shown),
         "transaction_id": last.get("transaction_id") or "",
         "at": last.get("received_at") or "",
+        "pending": bool(entries),
+        "resolution": None,
+    }
+    if resolution:
+        out["resolution"] = {k: resolution.get(k) for k in ("resolution", "by", "by_name", "at", "reason", "received", "refunded",
+            "refund_note")}
+    return out
+
+
+def has_pending_review(log_text):
+    rv = payment_review_of(log_text)
+    return bool(rv and rv["pending"])
+
+
+def record_resolution(invoice_name, action, by, by_name, reason, received, refunded, refund_note=""):
+    """Ghi lần xử lý của quản lý vào sepay_payment_log (pos_api.resolve_payment_review). Các mục review TRƯỚC mục này hết pending."""
+    row = frappe.db.sql("SELECT `sepay_payment_log` FROM `tabPOS Invoice` WHERE `name` = %s FOR UPDATE", (invoice_name,), as_dict=True)[0]
+    log = _parse_log(row.sepay_payment_log)
+    log.append({
+        "resolution": action, "by": by, "by_name": by_name, "at": frappe.utils.now_datetime().strftime("%Y-%m-%d %H:%M:%S"),
+        "reason": reason, "received": flt(received), "refunded": flt(refunded), "refund_note": refund_note or "",
+    })
+    frappe.db.set_value("POS Invoice", invoice_name, "sepay_payment_log", _json.dumps(log[-50:], ensure_ascii=False),
+        update_modified=True)
+
+
+def _qr_expired(invoice):
+    """Đơn QR khách tự đặt đã quá QR_PAY_WINDOW_MINUTES (khách không thanh toán được nữa trên /order)."""
+    from frappe.utils import add_to_date, get_datetime, now_datetime
+
+    from ..pos_invoice_hooks.order_cancel import CHANNEL_QR, QR_PAY_WINDOW_MINUTES
+
+    if (invoice.get("order_channel") or "") != CHANNEL_QR:
+        return False
+    return now_datetime() >= add_to_date(get_datetime(invoice.creation), minutes=QR_PAY_WINDOW_MINUTES)
+
+
+def _record_ambiguous(names, payload, transaction_id, amount):
+    """Nội dung chuyển khoản khớp >= 2 đơn (M5): không tự khớp đơn nào; ghi nhận lên TỪNG đơn + báo quản lý."""
+    for name in names:
+        inv = frappe.get_doc("POS Invoice", name)
+        _record_review_payment(inv, payload, transaction_id, amount, flt(inv.rounded_total or inv.grand_total), REVIEW_AMBIGUOUS)
+    return {
+        "success": True,
+        "needs_review": True,
+        "message": "Nội dung chuyển khoản chứa nhiều mã đơn; giao dịch được ghi nhận để quản lý xử lý.",
     }
 
 
@@ -563,9 +640,9 @@ def _record_review_payment(invoice, payload, transaction_id, amount, expected, k
             "review": kind,
             "expected": flt(expected),
             "diff": diff,
-            "content": payload.get("content") or payload.get("code"),
-            "transaction_id": transaction_id,
-            "referenceCode": payload.get("referenceCode"),
+            "content": str(payload.get("content") or payload.get("code") or "")[:300],
+            "transaction_id": transaction_id[:140],
+            "referenceCode": str(payload.get("referenceCode") or "")[:140],
             "transferAmount": flt(amount),
             "gateway": payload.get("gateway"),
             "transactionDate": payload.get("transactionDate"),
@@ -581,10 +658,19 @@ def _record_review_payment(invoice, payload, transaction_id, amount, expected, k
     fmt = lambda v: frappe.format_value(flt(v), {"fieldtype": "Currency"})  # noqa: E731
     if kind == REVIEW_CLOSED_SHIFT:
         detail = _("ca của người tạo đơn ({0}) đã đóng").format(invoice.owner)
+    elif kind == REVIEW_EXPIRED:
+        detail = _("đơn QR đã quá hạn thanh toán, khách đã thấy \"Hết hạn\"")
+    elif kind == REVIEW_DUPLICATE:
+        detail = _("đơn đã thanh toán trước đó ({0})").format(", ".join(p.mode_of_payment for p in invoice.payments if flt(p.amount)) or "?")
+    elif kind == REVIEW_PRICE:
+        detail = _("giá các món trên đơn khác bảng giá hiện tại của chi nhánh")
+    elif kind == REVIEW_AMBIGUOUS:
+        detail = _("nội dung chuyển khoản chứa nhiều mã đơn, không tự khớp")
     else:
         detail = _("{0} {1}").format(label.lower(), fmt(abs(diff)))
-    text = _("{0}: nhận {1} (cần {2}) — {3}. Mã giao dịch {4}, nhận lúc {5}. Đơn giữ nháp, cần quản lý xử lý tay.").format(
-        label, fmt(amount), fmt(expected), detail, transaction_id or "(không có)", received_at
+    keep = _("Đơn giữ nháp, cần quản lý xử lý.") if invoice.docstatus == 0 else _("Cần quản lý đối soát / hoàn tiền.")
+    text = _("{0}: nhận {1} (cần {2}) — {3}. Mã giao dịch {4}, nhận lúc {5}. {6}").format(
+        label, fmt(amount), fmt(expected), detail, (transaction_id or "(không có)")[:80], received_at, keep
     )
     frappe.get_doc(
         {
@@ -596,7 +682,7 @@ def _record_review_payment(invoice, payload, transaction_id, amount, expected, k
         }
     ).insert(ignore_permissions=True)
     frappe.log_error(
-        title="SePay: tiền về cần xử lý ({0})".format(kind),
+        title=REVIEW_LOG_TITLES.get(kind) or "SePay: tiền về cần xử lý ({0})".format(kind),
         message=f"invoice={invoice.name}\nowner={invoice.owner}\ntransaction={transaction_id}\namount={amount}\nexpected={expected}",
     )
     notify_profile_managers(
@@ -696,7 +782,83 @@ _FALLBACK_LOOKUP_DAYS = 30
 _LOOKUP_FIELDS = ["name", "docstatus", "creation"]
 
 
-def _find_invoice_by_code(content, normalized_content):
+# Mã thanh toán sinh ở generate_qr_for_invoice: POS-<tên đơn>-<YYYYMMDD>-<6 hex>. Tìm trong nội dung có chữ ngân hàng thêm vào (M5).
+_CODE_IN_TEXT_RE = re.compile(r"POS-[A-Z0-9-]+?-\d{8}-[0-9A-F]{6}(?![0-9A-Z])", re.IGNORECASE)
+
+
+def _normalize_code(value):
+    return "".join(ch for ch in str(value or "").upper() if ch.isalnum())
+
+
+def _branch_profiles(branch):
+    return frappe.get_all("POS Profile", filters={"branch": branch}, pluck="name") if branch else []
+
+
+def _authenticate_branch(signed):
+    """Chữ ký HMAC phải khớp secret webhook của MỘT Branch (2026-12-10, M4) — chạy TRƯỚC khi tra đơn.
+
+    Không khớp Branch nào -> 403 chung + đúng 1 Error Log "chữ ký sai" (không ghi nội dung body). Trả tên Branch."""
+    from frappe.utils.password import get_decrypted_password
+
+    body = frappe.request.get_data() or b""
+    for branch in frappe.get_all("Branch", pluck="name"):
+        secret = get_decrypted_password("Branch", branch, "sepay_webhook_secret", raise_exception=False)
+        if not secret:
+            continue
+        expected = sepay_signature(secret, signed.timestamp, body)
+        if hmac.compare_digest(expected.encode("utf-8"), signed.signature.encode("utf-8")):
+            return branch
+    _reject_webhook("SePay webhook: chữ ký sai", f"body_len={len(body)}")
+
+
+def _match_invoices(code_field, content, branch):
+    """Đơn khớp giao dịch, CHỈ trong POS Profile của `branch` (2026-12-10, M5). Trả danh sách tên (0, 1 hoặc nhiều).
+
+    1. Field `code` của SePay (mã SePay nhận dạng) -> khớp chính xác / chuẩn hóa.
+    2. Các mã dạng POS-...-YYYYMMDD-XXXXXX tìm thấy trong `content` (ngân hàng thêm chữ trước / sau).
+    3. Cả `content` là mã (chữ thường, bỏ dấu "-").
+    4. Mã đã chuẩn hóa nằm trong `content` đã chuẩn hóa (ngân hàng bỏ dấu "-" VÀ thêm chữ), đơn tạo trong 30 ngày.
+    Nhiều mã khác nhau -> trả hết để nơi gọi gắn cờ, không tự khớp."""
+    profiles = _branch_profiles(branch)
+    if not profiles:
+        return []
+    if code_field:
+        row = _find_invoice_by_code(code_field, _normalize_code(code_field), profiles)
+        if row:
+            return [row.name]
+    names = []
+    for token in dict.fromkeys(t.upper() for t in _CODE_IN_TEXT_RE.findall(content or "")):
+        row = _find_invoice_by_code(token, _normalize_code(token), profiles)
+        if row and row.name not in names:
+            names.append(row.name)
+    if names:
+        return names
+    row = _find_invoice_by_code(content, _normalize_code(content), profiles)
+    if row:
+        return [row.name]
+    norm = _normalize_code(content)
+    if len(norm) < 12:
+        return []
+    expr = "UPPER(`payment_code`)"
+    for ch in _CODE_STRIP_CHARS:
+        expr = f"REPLACE({expr}, '{ch}', '')"
+    since = frappe.utils.add_days(frappe.utils.now_datetime(), -_FALLBACK_LOOKUP_DAYS)
+    rows = frappe.db.sql(
+        f"""
+        SELECT `name` FROM `tabPOS Invoice`
+        WHERE `docstatus` IN (0, 1, 2) AND IFNULL(`is_return`, 0) = 0 AND `creation` >= %(since)s
+          AND `pos_profile` IN %(profiles)s AND IFNULL(`payment_code`, '') != ''
+          AND INSTR(%(norm)s, {expr}) > 0
+        ORDER BY `creation` DESC
+        LIMIT 3
+        """,
+        {"since": since, "profiles": tuple(profiles), "norm": norm},
+        pluck=True,
+    )
+    return list(rows)
+
+
+def _find_invoice_by_code(content, normalized_content, profiles=None):
     """POS Invoice (docstatus 0, 1 hoặc 2 — đơn đã hủy vẫn tìm được để ghi tiền về sau) có payment_code khớp nội dung chuyển khoản.
 
     1. Khớp chính xác `payment_code = content` -> dùng index của cột payment_code.
@@ -707,10 +869,15 @@ def _find_invoice_by_code(content, normalized_content):
     if not normalized_content:
         return None
 
+    filters = {"payment_code": content.strip(), "docstatus": ["in", [0, 1, 2]], "is_return": 0}
+    if profiles is not None:
+        if not profiles:
+            return None
+        filters["pos_profile"] = ["in", list(profiles)]
     exact = frappe.get_all(
         "POS Invoice",
         # is_return = 0: chứng từ trả hàng không bao giờ là đích của webhook (2026-12-05, docs/rules/returns.md).
-        filters={"payment_code": content.strip(), "docstatus": ["in", [0, 1, 2]], "is_return": 0},
+        filters=filters,
         fields=_LOOKUP_FIELDS,
         order_by="creation desc",
         limit=1,
@@ -731,10 +898,11 @@ def _find_invoice_by_code(content, normalized_content):
           AND `creation` >= %(since)s
           AND IFNULL(`payment_code`, '') != ''
           AND {expr} = %(code)s
+          {"AND `pos_profile` IN %(profiles)s" if profiles else ""}
         ORDER BY `creation` DESC
         LIMIT 2
         """,
-        {"since": since, "code": normalized_content},
+        {"since": since, "code": normalized_content, "profiles": tuple(profiles or ())},
         as_dict=True,
     )
     if len(rows) > 1:

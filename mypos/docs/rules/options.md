@@ -200,3 +200,22 @@ webhook đơn QR, đổi giá sau bán, hủy Draft + xóa như job dọn đơn 
     Price List). Seed `tools/seed` s29 tạo 3 luật mẫu theo cách này.
   - Sửa tay `discount_amount` trên Desk sẽ bị tính lại theo luật + điểm ở lần lưu sau.
 - Kiểm: `mypos.selfcheck.transaction_discount_check.check_transaction_discount`.
+
+### 10b. Tiền điểm = dòng "Đổi điểm" âm (2026-12-10, chủ dự án chốt phương án 1)
+
+- **Lỗi đã sửa:** đơn vừa đổi điểm vừa có luật giảm hóa đơn không thu tiền được ("Partial Payment"): lúc submit, `validate` của ERPNext áp lại luật
+  (`accounts_controller.py` → `apply_pricing_rule_on_transaction`) ghi đè `discount_amount` (mất phần điểm) rồi kiểm đủ tiền NGAY trong `validate`,
+  trước hook MYPOS. (Trước 2026-12-10 lỗi bị che trong selfcheck: T7 không chạy tới vì dữ liệu điểm mẫu thiếu `invoice_type`, và `ok()` bị đảo tham số.)
+- **Cách ghi mới (đơn tạo từ 2026-12-10):** `pos_api._apply_redemption` → `_apply_points_row`: ĐÚNG MỘT dòng Taxes and Charges `charge_type = Actual`,
+  `description = "Đổi điểm"` (`POINTS_DESCRIPTION`), `tax_amount = −(điểm × conversion_factor)`, đứng CUỐI bảng thuế (sau VAT / phụ thu).
+  `discount_amount` chỉ còn phần luật. ERPNext không tính lại dòng Actual khi save / submit và loại dòng Actual khỏi số tiền để giảm "Grand Total"
+  (`taxes_and_totals.get_total_for_discount_amount`) → phần luật không đổi (vd. đúng 10.000 trên đơn 200.000), tổng giữ nguyên tới submit.
+- **Hạch toán:** tài khoản = `Loyalty Program.expense_account` (bắt buộc; thiếu → không đổi điểm được), cost center = `Loyalty Program.cost_center`
+  → Company. Tức tiền điểm là **chi phí khuyến mãi**, doanh thu ghi đủ (giống chuẩn ERPNext). Khi gộp ca, Sales Invoice gộp có dòng thuế theo tài khoản này.
+- **VAT:** dòng VAT "On Net Total" tính trên tiền hàng sau luật, **TRƯỚC khi trừ điểm** (dòng Actual không làm giảm cơ sở tính VAT). Quán dùng VAT
+  thật: **cần kế toán xác nhận** cách tính này. Đã kiểm cả POS Profile có / không gắn mẫu 'Vietnam Tax - LC' 10% (selfcheck T7, T9).
+- Số tiền khách trả không đổi so với trước (tổng sau điểm rồi làm tròn); "phải thu" vẫn = `rounded_total or grand_total`.
+- `discount_parts`: đơn mới → phần điểm từ dòng "Đổi điểm", phần luật = `discount_amount`; **đơn cũ** (không có dòng) → cách tách cũ. Đơn cũ giữ
+  nguyên, không chuyển đổi dữ liệu (đơn nháp cũ có đổi điểm + luật hóa đơn vẫn có thể gặp lỗi cũ khi thu tiền: hủy và tạo lại).
+- Trả hàng: ERPNext tự đảo dấu dòng Actual trên chứng từ trả; đơn đổi điểm vẫn chỉ trả toàn bộ (`returns.md`); `_has_other_actual_tax` bỏ qua dòng
+  "Đổi điểm". Dòng điểm âm (Loyalty Point Entry) vẫn do MYPOS ghi lúc submit (`_record_redemption`), hủy / trả do ERPNext xóa như trước.

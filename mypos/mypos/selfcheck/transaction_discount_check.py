@@ -12,8 +12,11 @@ def check_transaction_discount():
 	T4 tổng khớp qua các bước: preview /pos = đơn nháp = số tiền QR = sau webhook SePay (đã thu đủ, Paid) = payments; thu tiền mặt cũng vậy.
 	T5 luật tắt / hết hạn -> không giảm.
 	T6 /order: preview + tạo đơn của khách đều giảm.
-	T7 đổi điểm + luật: nhiều số điểm (hệ số quy đổi lẻ) -> phần luật + phần điểm = discount_amount, phần luật đúng 5%; sau thu tiền giữ
-	   nguyên, dòng điểm âm = số điểm đổi. Đơn không đổi điểm: redeemed_points = 0, không có dòng điểm âm.
+	T7 đổi điểm + luật: nhiều số điểm (hệ số quy đổi lẻ). 2026-12-10: tiền điểm = dòng Actual âm "Đổi điểm" (tài khoản chi phí của Loyalty
+	   Program), discount_amount chỉ còn phần luật (đúng 5%); thu tiền mặt KHÔNG còn lỗi "Partial Payment", tổng giữ nguyên, dòng điểm âm =
+	   số điểm đổi. Đơn không đổi điểm: redeemed_points = 0, không có dòng điểm âm.
+	T9 như T7 nhưng POS Profile gắn mẫu thuế 'Vietnam Tax - LC' (VAT 10% On Net Total; không có trên site -> SKIP): VAT tính TRƯỚC khi trừ điểm
+	   (= 10% tiền hàng sau luật), dòng "Đổi điểm" đứng sau VAT, preview = nháp = sau thu tiền.
 	T8 hai luật hóa đơn cùng khớp: preview = đơn nháp (theo cách ERPNext áp khi lưu).
 	"""
 	import json
@@ -70,7 +73,9 @@ def check_transaction_discount():
 				"selling": 1, "currency": currency}).insert(ignore_permissions=True)
 			items[k] = code
 		menu = frappe.get_doc("MYPOS Menu", shop["menu"])
-		menu.append("items", {"item_code": items[150]})
+		# 2026-12-10 (Q9): món phải thuộc MYPOS Menu của chi nhánh mới bán / xem trước được -> thêm cả 4 món thử vào menu.
+		for k in (110, 149, 150, 200):
+			menu.append("items", {"item_code": items[k]})
 		menu.save(ignore_permissions=True)
 
 		def rule(title, pct, min_amt, **kw):
@@ -201,12 +206,14 @@ def check_transaction_discount():
 			"from_date": add_days(nowdate(), -1), "conversion_factor": 333.33, "company": company, "expense_account": expense,
 			"cost_center": cc, "collection_rules": [{"tier_name": "Base", "collection_factor": 1000000, "min_spent": 0}]}).insert(ignore_permissions=True)
 		extra["lp"] = lp.name
+		lp_expense = expense
 		member = frappe.get_doc({"doctype": "Customer", "customer_name": f"{t} Thanh vien", "customer_type": "Individual",
 			"customer_group": frappe.db.get_value("Customer", shop["walk_in"], "customer_group"),
 			"territory": frappe.db.get_value("Customer", shop["walk_in"], "territory"), "loyalty_program": lp.name}).insert(ignore_permissions=True).name
 		frappe.get_doc({"doctype": "Loyalty Point Entry", "loyalty_program": lp.name, "loyalty_program_tier": "Base", "customer": member,
 			"loyalty_points": 500, "purchase_amount": 0, "expiry_date": add_days(nowdate(), 365), "posting_date": nowdate(),
-			"company": company}).insert(ignore_permissions=True)
+			# ERPNext 16.61: invoice_type bắt buộc (điểm mẫu không gắn hóa đơn cụ thể).
+			"invoice_type": "POS Invoice", "company": company}).insert(ignore_permissions=True)
 		frappe.db.commit()
 		for pts in (1, 2, 7, 13):
 			pv = preview(L(items[200]), customer=member, redeem_points=pts)
@@ -218,12 +225,20 @@ def check_transaction_discount():
 				f"luật {pv['transaction_discount']} / điểm {pv['loyalty_discount']} / tổng {pv['grand_total']}")
 			inv = draft(L(items[200]), customer=member, redeem_points=pts)
 			rule_part, point_part, _lb = P.discount_parts(inv)
-			ok(round(rule_part + point_part, 6) == round(flt(inv.discount_amount), 6) and round(rule_part) == 10000 and round(point_part) == round(want_pts)
-				and round(inv.grand_total) == round(pv["grand_total"]),
-				f"T7 đơn nháp đổi {pts} điểm: luật + điểm = discount_amount ({inv.discount_amount}), = preview",
-				f"luật {rule_part} / điểm {point_part} / {inv.discount_amount} / {inv.grand_total}")
-		P.pay_cash(inv.name)
-		frappe.db.commit()
+			prow = [x for x in inv.taxes if P._is_points_row(x)]
+			ok(round(rule_part) == round(flt(inv.discount_amount)) == 10000 and round(point_part) == round(want_pts)
+				and round(inv.grand_total) == round(pv["grand_total"]) and len(prow) == 1 and round(-flt(prow[0].tax_amount)) == round(want_pts)
+				and prow[0].account_head == lp_expense,
+				f"T7 đơn nháp đổi {pts} điểm: discount_amount = luật 10.000, dòng 'Đổi điểm' = -{want_pts:,.0f} (TK chi phí LP), = preview",
+				f"luật {rule_part} / điểm {point_part} / {inv.discount_amount} / {inv.grand_total} / {[(x.description, x.tax_amount, x.account_head) for x in inv.taxes]}")
+		_pc, err = None, None
+		try:
+			P.pay_cash(inv.name)
+			frappe.db.commit()
+		except Exception as e:  # noqa: BLE001
+			frappe.db.rollback()
+			err = e
+		ok(err is None, "T7 thu tiền mặt đơn đổi điểm + giảm hóa đơn: không lỗi 'Partial Payment'", f"{type(err).__name__}: {err}" if err else "")
 		after = frappe.get_doc("POS Invoice", inv.name)
 		neg = frappe.get_all("Loyalty Point Entry", filters={"invoice": inv.name, "loyalty_points": ["<", 0]}, pluck="loyalty_points")
 		ok(after.docstatus == 1 and round(after.grand_total) == round(inv.grand_total) and sum(neg) == -13,
@@ -235,6 +250,49 @@ def check_transaction_discount():
 		ok(not int(flt(frappe.db.get_value("POS Invoice", plain.name, "redeemed_points"))) and not neg,
 			"T7 đơn chỉ có giảm hóa đơn: redeemed_points = 0, không có dòng điểm âm")
 
+		# T9 POS Profile gắn mẫu VAT 10% (On Net Total): VAT trước khi trừ điểm
+		vat_tpl = "Vietnam Tax - LC" if frappe.db.exists("Sales Taxes and Charges Template", {"name": "Vietnam Tax - LC", "company": company}) else None
+		if not vat_tpl:
+			print("SKIP T9: site không có mẫu thuế 'Vietnam Tax - LC' của Company quán thử")
+		else:
+			frappe.db.set_value("POS Profile", shop["pos_profile"], "taxes_and_charges", vat_tpl)
+			frappe.db.commit()
+			try:
+				pts = 13
+				want_pts = flt(pts * 333.33, 0)
+				pv = preview(L(items[200]), customer=member, redeem_points=pts)
+				inv = draft(L(items[200]), customer=member, redeem_points=pts)
+				vat = [x for x in inv.taxes if x.charge_type == "On Net Total"]
+				prow = [x for x in inv.taxes if P._is_points_row(x)]
+				vat_amt = flt(sum(flt(x.tax_amount_after_discount_amount or x.tax_amount) for x in vat))
+				ok(len(vat) == 1 and len(prow) == 1 and prow[0].idx > vat[0].idx,
+					"T9 đơn có VAT + đổi điểm: có dòng VAT và dòng 'Đổi điểm' đứng SAU VAT",
+					str([(x.idx, x.charge_type, x.description, x.tax_amount) for x in inv.taxes]))
+				ok(round(vat_amt) == round(flt(inv.net_total) * 0.10) and round(flt(inv.net_total)) == 190000,
+					"T9 VAT = 10% tiền hàng sau luật (190.000 -> 19.000), KHÔNG trừ điểm (VAT tính trước khi trừ điểm)",
+					f"net {inv.net_total} / VAT {vat_amt}")
+				ok(round(inv.grand_total) == round(190000 + vat_amt - want_pts) and round(pv["grand_total"]) == round(inv.grand_total),
+					"T9 tổng = tiền hàng sau luật + VAT - điểm, preview = đơn nháp", f"preview {pv['grand_total']} / nháp {inv.grand_total}")
+				err = None
+				try:
+					P.pay_cash(inv.name)
+					frappe.db.commit()
+				except Exception as e:  # noqa: BLE001
+					frappe.db.rollback()
+					err = e
+				after = frappe.get_doc("POS Invoice", inv.name)
+				pay_sum = flt(sum(flt(x.amount) for x in after.payments))
+				ok(err is None and after.docstatus == 1 and round(after.grand_total) == round(inv.grand_total)
+					and round(pay_sum) == round(after.rounded_total or after.grand_total),
+					"T9 thu tiền mặt đơn có VAT + đổi điểm: submit được, tổng giữ nguyên, tiền thu = tổng",
+					f"{type(err).__name__ if err else ''} {err or ''} / {after.docstatus} / {after.grand_total} / {pay_sum}")
+				plain = draft(L(items[200]), customer=member)
+				ok(round(plain.grand_total) == round(190000 * 1.1) and not [x for x in plain.taxes if P._is_points_row(x)],
+					"T9 đơn có VAT, không đổi điểm: 190.000 + VAT 19.000 = 209.000, không có dòng 'Đổi điểm'", f"{plain.grand_total}")
+			finally:
+				frappe.db.set_value("POS Profile", shop["pos_profile"], "taxes_and_charges", None)
+				frappe.db.commit()
+
 		# T8 hai luật cùng khớp
 		r3 = rule("HD tu 100k giam 3%", 3, 100000)
 		frappe.db.commit()
@@ -245,7 +303,7 @@ def check_transaction_discount():
 		frappe.db.set_value("Pricing Rule", r3, "disable", 1)
 		frappe.db.commit()
 	except Exception:
-		ok(False, "Lỗi ngoài dự kiến")
+		ok("Lỗi ngoài dự kiến", False)  # 2026-12-10: trước đây đảo tham số -> lỗi giữa chừng vẫn báo PASS
 		traceback.print_exc()
 	finally:
 		frappe.set_user("Administrator")

@@ -193,7 +193,11 @@ def check_chaos_branches():
 		if r:
 			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
 		cfg, e = c.as_user("CA", P.get_pos_config, B["branch"])
-		c.note("A2g", f"CA gọi get_pos_config(branch_name=B): {'TRẢ cấu hình B (profile ' + cfg['profile']['name'] + ')' if cfg else err_text(e)}")
+		c.ok("A2g A2h: CA gọi get_pos_config(branch_name=B) -> chặn", cfg is None and isinstance(e, frappe.PermissionError), err_text(e))
+		cfg_own, e = c.as_user("CA", P.get_pos_config, A["branch"])
+		c.ok("A2g2 CA gọi get_pos_config(branch_name=A, chi nhánh mình) -> được", bool(cfg_own), err_text(e))
+		cfg_sm, e = c.as_user("Administrator", P.get_pos_config, B["branch"])
+		c.ok("A2g3 Administrator xem cấu hình chi nhánh B -> được (không giới hạn)", bool(cfg_sm), err_text(e))
 		bz, e = c.as_user("CA", P.get_buzzers, B["branch"])
 		c.ok("A2h CA xem thẻ bàn của chi nhánh B (get_buzzers(branch_name=B)) -> chặn", e is not None,
 			f"trả {len(bz or [])} thẻ của B" if bz is not None else err_text(e))

@@ -128,8 +128,8 @@ Nguồn sự thật là `PERMS` trong patch; sửa bảng này thì sửa cả p
   mình trên Desk; thu ngân quên mở ca đầu ngày → /pos chặn tạo đơn (thông báo hướng dẫn mở ca).
 - **Một thu ngân chỉ có MỘT ca Open** (ERPNext chặn: "Cashier is currently assigned to another POS"), cùng quy tắc MYPOS mỗi POS Profile
   (chi nhánh) một ca Open. Muốn chạy **3 chi nhánh cùng lúc cần 3 tài khoản thu ngân khác nhau** (mỗi tài khoản thuộc Applicable for Users của
-  chi nhánh mình). Không sửa code (2026-12-10); khóa hành vi bằng `mypos/selfcheck/chaos_branches.py` A3b1. Thông báo hiện là tiếng Anh của
-  ERPNext (A3b2, chờ quyết định).
+  chi nhánh mình). 2026-12-10 (Q10): `_check_opening` báo TRƯỚC bằng tiếng Việt, nêu chi nhánh / profile / mã ca đang giữ (quy tắc chặn không đổi).
+  Kiểm: `mypos/selfcheck/chaos_branches.py` A3b1, A3b2.
 - Kiểm tra: `mypos/selfcheck/shift_owner_check.py` (`check_shift_owner(...)`, profile + user tạm, rollback).
 
 ### 2c. Đóng ca khi còn Draft, hủy đơn có lý do — ĐÃ TEST PASS trên bench DEV (`c892469`; đổi cách hủy 2026-11-23, `0553fd2`)
@@ -346,9 +346,9 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 
 | Hàm | Đề xuất role |
 |-----|--------------|
-| `pos_api.get_pos_config` | KITCHEN, CASHIER, MANAGER |
+| `pos_api.get_pos_config` | KITCHEN, CASHIER, MANAGER. 2026-12-10 (A2h): `branch_name` khác chi nhánh của người gọi → PermissionError (SM / Administrator không giới hạn) |
 | `pos_api.get_menu_items` | KITCHEN, CASHIER, MANAGER |
-| `pos_api.get_buzzers` | CASHIER, MANAGER |
+| `pos_api.get_buzzers` | CASHIER, MANAGER. 2026-12-10 (A2h): `branch_name` khác chi nhánh của người gọi → PermissionError |
 | `pos_api.search_customers` | CASHIER, MANAGER |
 | `pos_api.get_customer_loyalty` | CASHIER, MANAGER |
 | `pos_api.create_customer` | CASHIER, MANAGER |
@@ -357,7 +357,8 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 | `pos_api.get_orders` | **ĐÃ LÀM** (2026-11-20): `_require_sale_role`; `scope="history"` chỉ MANAGER (`_order_scope`) |
 | `pos_api.get_orders_summary` | **ĐÃ LÀM** (2026-11-20): như `get_orders`; `old_drafts` chỉ tính cho MANAGER |
 | `pos_api.get_order_detail` | **ĐÃ LÀM** (2026-12-07): `_require_pos_role` + phạm vi chi nhánh (§2f); trả cờ `can_cancel_draft`, `can_cancel_paid`, `resolve_outcomes` |
-| `pos_api.pay_cash` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; + phạm vi chi nhánh (2026-12-07) |
+| `pos_api.pay_cash` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; + phạm vi chi nhánh (2026-12-07); 2026-12-10: giá dòng phải khớp bảng giá hiện tại (Q9), chặn khi còn tiền CK chờ xử lý (Q3c), thử lại khi xung đột khóa (M3) |
+| `pos_api.resolve_payment_review` | **ĐÃ LÀM** (2026-12-10, POST): POS MANAGER của chi nhánh + SM / Administrator; CASHIER / KITCHEN bị chặn (`sepay.md` §3e) |
 | `pos_api.cancel_draft_order` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; 2026-12-07: phạm vi chi nhánh, người tạo / chủ ca, nháp ca cũ chỉ quản lý (§2f). Chưa làm: `force=1` chỉ MANAGER |
 | `pos_api.cancel_paid_order` | **ĐÃ LÀM** (2026-12-07): POS MANAGER (bếp Chưa làm, ca đang mở) / SM / Administrator (bỏ qua điều kiện); lý do bắt buộc (§2f) |
 | `pos_api.generate_qr` | **ĐÃ LÀM** (2026-12-07): `_require_sale_role` + phạm vi chi nhánh |
@@ -374,6 +375,15 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 | `order_status_api.*` (màn theo dõi đơn `/pos/status`) | **ĐÃ LÀM** (2026-11-27, test Pass `c4ee619`): `_require_pos_role` (KITCHEN, CASHIER, MANAGER); Cashier / Kitchen chỉ profile mình thuộc (`require_membership`), quản lý chọn profile; chỉ đọc, dữ liệu rút gọn (`order_status.md`) |
 
 `get_pos_config` được gọi lúc tải mọi màn /pos kể cả Kitchen, nên phải cho KITCHEN.
+
+**Rủi ro đã biết — "không làm đợt này" (chủ dự án quyết định 2026-12-10, sau test "phá" `selfcheck/chaos_*.py`):**
+- **M1 — cổng role của API:** các hàm còn ghi "đề xuất" ở bảng trên (`get_pos_config`, `get_menu_items`, `get_buzzers`, `search_customers`,
+  `get_customer_loyalty`, `create_customer`, `preview_pricing`, `get_status_board`, `pos_invoice_hooks.get_status_board_orders`) gọi được bởi MỌI
+  user đăng nhập, kể cả Website User / nhân viên không có role POS; `get_status_board*` trả đơn đã thanh toán mọi chi nhánh kèm tên khách.
+  `chaos_perms` D19 ghi INFO.
+- **M2 — đơn trùng ở /order:** bấm đúp / gửi lại song song cùng phiên tạo nhiều đơn nháp (vượt `MAX_OPEN_DRAFTS` khi song song). `chaos_qr` B9 ghi INFO.
+- **H2 — tạo POS Invoice ngoài API MYPOS:** thu ngân (có Create / Submit POS Invoice) tạo + submit đơn qua REST với giá tùy ý. Đường thu tiền của MYPOS
+  (`pay_cash`, webhook) đã kiểm giá (Q9) nhưng submit thẳng qua REST thì không. `chaos_perms` D20f ghi INFO.
 
 ## 9. Trả đơn (0.5.0, `returns.md`)
 

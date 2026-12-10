@@ -67,6 +67,11 @@ ACC-PSINV-2026-00088). Hằng giá trị ở `pos_invoice_hooks.py` (`PAYMENT_UN
 > 2026-11-23: "thẻ rung" vật lý đổi thành **thẻ bàn** (số thẻ/bàn có sẵn). Tên kỹ thuật giữ nguyên: DocType `MYPOS Buzzer`, field `buzzer`,
 > `buzzer_number`, API `get_buzzers`, CSS `.pos-buzzer*`. **Desk dùng tên kỹ thuật** (link workspace "MYPOS Buzzer", label field POS Invoice
 > "MYPOS Buzzer", `buzzer_number` "Số thẻ"); **POS và hóa đơn in dùng "Thẻ bàn" / "Bàn #"**.
+>
+> 2026-12-10 (Q1, phương án P2): tên nội bộ thẻ MỚI = `<chi nhánh>-<số>` (`autoname: format:{branch}-{buzzer_number}`), bỏ ràng buộc duy nhất toàn
+> site của `buzzer_number` → 2 chi nhánh cùng có "Bàn 5"; vẫn không trùng số trong CÙNG chi nhánh (`MYPOSBuzzer._validate_unique_buzzer_per_branch`).
+> Giao diện chỉ hiện số ("Bàn 5"). Thẻ cũ giữ tên (không patch đổi tên), đơn cũ không đổi, QR đặt món in theo chi nhánh nên không ảnh hưởng.
+> Cần `bench migrate`.
 
 **Quy tắc (chủ dự án, 2026-10-27, giữ nguyên): mỗi thẻ chỉ giữ cho MỘT đơn chưa kết thúc, không dùng chung.**
 

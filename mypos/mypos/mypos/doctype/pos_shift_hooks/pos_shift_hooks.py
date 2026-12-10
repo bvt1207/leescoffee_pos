@@ -92,6 +92,24 @@ def _check_opening(doc):
 			title=_("Ca chưa đóng"),
 		)
 
+	# Q10 (2026-12-10): một thu ngân chỉ có MỘT ca Open (ERPNext chặn: "Cashier is currently assigned to another POS"). Cùng quy tắc,
+	# báo TRƯỚC bằng tiếng Việt, nêu chi nhánh đang giữ ca. Muốn chạy nhiều chi nhánh cùng lúc: mỗi chi nhánh một tài khoản thu ngân.
+	mine = frappe.get_all(
+		"POS Opening Entry",
+		filters={"user": doc.user, "status": "Open", "docstatus": 1, "pos_profile": ["!=", doc.pos_profile],
+			"name": ["!=", doc.name or ""]},
+		fields=["name", "pos_profile"],
+		limit=1,
+	)
+	if mine:
+		branch = frappe.db.get_value("POS Profile", mine[0].pos_profile, "branch") or mine[0].pos_profile
+		frappe.throw(
+			_("{0} đang có ca mở tại chi nhánh {1} ({2}, ca {3}). Mỗi tài khoản chỉ mở một ca: đóng ca đó trước, "
+				"hoặc dùng tài khoản thu ngân khác cho chi nhánh này.").format(
+				_user_label(doc.user), branch, mine[0].pos_profile, mine[0].name),
+			title=_("Đang có ca ở chi nhánh khác"),
+		)
+
 
 def _warn_walk_in(doc):
 	"""Cảnh báo (KHÔNG chặn) khi POS Profile chưa cấu hình Khách vãng lai — đơn không chọn khách sẽ bị chặn ở /pos."""

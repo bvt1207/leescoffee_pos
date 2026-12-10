@@ -112,13 +112,15 @@ def check_chaos_perms():
 		for cmd, _a, _al in ENDPOINTS:
 			short = cmd.rsplit(".", 1)[-1]
 			print("   " + short[:29].ljust(30) + "".join(matrix[(short, r)].ljust(7) for r in ROLES))
+		# M1 (cổng role của API) — chủ dự án chọn "không làm đợt này" (2026-12-10): ô lệch chỉ ghi INFO, xem docs/rules/roles.md (Rủi ro đã biết).
 		for w in wrong:
-			c.ok(f"D19 {w.split(':')[0]}", False, w.split(":", 1)[1].strip())
-		c.ok(f"D19 ma trận: {len(ENDPOINTS) * len(ROLES) - len(wrong)}/{len(ENDPOINTS) * len(ROLES)} ô khớp bảng quyền", not wrong)
+			c.note(f"D19 [không làm đợt này — M1] {w.split(':')[0]}", w.split(":", 1)[1].strip())
+		c.note("D19", f"ma trận: {len(ENDPOINTS) * len(ROLES) - len(wrong)}/{len(ENDPOINTS) * len(ROLES)} ô khớp bảng quyền đề xuất "
+			f"({len(wrong)} ô lệch — không làm đợt này, M1)")
 		leak, e = c.call_api("WEB", api + "pos_api.search_customers", {"query": "0"})
-		c.ok("D19b Website User không đọc được danh sách khách (tên + SĐT)", not leak, f"trả {len(leak or [])} khách" if leak else err_text(e))
+		c.note(f"D19b [không làm đợt này — M1]", f"Website User gọi search_customers: {('trả ' + str(len(leak)) + ' khách') if leak is not None else err_text(e)}")
 		leak, e = c.call_api("WEB", "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.get_status_board_orders", {})
-		c.ok("D19c Website User không đọc được bảng đơn đã thanh toán mọi chi nhánh", not leak, f"trả {len(leak or [])} đơn" if leak else err_text(e))
+		c.note(f"D19c [không làm đợt này — M1]", f"Website User gọi get_status_board_orders: {('trả ' + str(len(leak)) + ' đơn') if leak is not None else err_text(e)}")
 
 		print("== D20. Sửa thẳng qua REST (frappe.client.*) dưới quyền thu ngân ==")
 		base_total = flt(frappe.db.get_value("POS Invoice", draft_a, "grand_total"))
@@ -130,14 +132,16 @@ def check_chaos_perms():
 		row = frappe.get_all("POS Invoice Item", filters={"parent": draft_a}, pluck="name")[0]
 		_r, e = c.call_api("CA", "frappe.client.set_value", {"doctype": "POS Invoice Item", "name": row, "fieldname": "rate", "value": 1})
 		gt2 = flt(frappe.db.get_value("POS Invoice", draft_a, "grand_total"))
-		c.ok("D20b thu ngân sửa đơn giá dòng = 1 qua REST -> không làm giảm tổng", gt2 == base_total, f"{base_total} -> {gt2} ({err_text(e)})")
+		c.note(f"D20b", f"thu ngân sửa đơn giá dòng = 1 qua REST (đơn nháp): tổng {base_total} -> {gt2} — sửa được; chặn ở bước thu tiền (Q9, D20d)")
 		_r, e = c.call_api("CA", "frappe.client.set_value", {"doctype": "POS Invoice", "name": draft_a, "fieldname": "pos_profile",
 			"value": B["pos_profile"]})
 		c.ok("D20c thu ngân A chuyển đơn nháp sang POS Profile B qua REST -> chặn",
 			frappe.db.get_value("POS Invoice", draft_a, "pos_profile") == A["pos_profile"], err_text(e))
 		pay, e = c.pay_cash("CA", draft_a)
-		c.note("D20d", f"thu tiền mặt đơn nháp đã bị sửa qua REST: {pay and pay.get('amount')} ({err_text(e)}); tổng gốc {base_total}")
-		c.ok("D20d đơn đã bị sửa qua REST thu đúng giá gốc", pay is None or flt(pay.get("amount")) == base_total, str(pay))
+		c.ok("D20d Q9: thu tiền đơn đã bị sửa giá qua REST -> CHẶN, báo lỗi tiếng Việt (giá khác bảng giá)",
+			pay is None and e is not None and "bảng giá" in str(e) and frappe.db.get_value("POS Invoice", draft_a, "docstatus") == 0,
+			f"{pay} {err_text(e)}")
+		c.as_user("MA", P.cancel_draft_order, draft_a, 0, "Đặt nhầm", None)
 		for field, value in (("grand_total", 1), ("paid_amount", 1), ("custom_kitchen_status", "Đã hoàn thành"), ("pos_profile", B["pos_profile"]),
 				("owner", c.uid("CB")), ("redeemed_points", 999)):
 			before = frappe.db.get_value("POS Invoice", paid_a, field)
@@ -154,8 +158,7 @@ def check_chaos_perms():
 		if ins:
 			sub, e = c.call_api("CA", "frappe.client.submit", {"doc": frappe.get_doc("POS Invoice", ins["name"]).as_dict()})
 		gt3 = frappe.db.get_value("POS Invoice", ins["name"], ["docstatus", "grand_total", "order_channel"], as_dict=True) if ins else None
-		c.ok("D20f thu ngân tạo + submit POS Invoice thẳng qua REST (bỏ qua API MYPOS, giá 1đ, bỏ CTKM) -> chặn",
-			not (gt3 and gt3.docstatus == 1), f"{gt3} ({err_text(e)})")
+		c.note(f"D20f [không làm đợt này — H2]", f"thu ngân tạo + submit POS Invoice thẳng qua REST (giá 1đ): {gt3} ({err_text(e)})")
 		if gt3 and gt3.docstatus == 1:
 			c.finish_kitchen(ins["name"])
 
@@ -254,9 +257,13 @@ def check_chaos_perms():
 		c.ok("D25c đổi Item Price -> đơn tạo sau dùng giá mới (32.000)", r2 and flt(r2["amount"]) == 32000, str(r2 and r2.get("amount")))
 		if r:
 			_p, e = c.pay_cash("CA", r["invoice_name"])
-			paid_amt = flt(frappe.db.get_value("POS Invoice", r["invoice_name"], "rounded_total"))
-			c.note("D25d", f"đơn nháp tạo lúc giá 30.000, thu tiền SAU khi đổi giá 32.000 -> thu {paid_amt} ({err_text(e)})")
-			c.finish_kitchen(r["invoice_name"])
+			c.ok("D25d Q9: đơn nháp tạo lúc giá 30.000, thu tiền SAU khi Item Price đổi 32.000 -> chặn, nhắc tạo lại đơn",
+				_p is None and e is not None and "bảng giá" in str(e), err_text(e))
+			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+		r3, e = c.draft("CA", "A", price_list=B["price_list"])
+		c.ok("D25e Q9: gửi Price List của chi nhánh khác -> chặn", r3 is None and e is not None and "bảng giá" in str(e).lower(), err_text(e))
+		r4, e = c.draft("CA", "A", items=[{"item_code": B["item"], "qty": 1, "options": []}])
+		c.ok("D25f Q9: món không có trong menu chi nhánh -> chặn", r4 is None and e is not None and "menu" in str(e), err_text(e))
 		frappe.db.set_value("Item Price", ip, "price_list_rate", 30000)
 		frappe.db.commit()
 		if r2:

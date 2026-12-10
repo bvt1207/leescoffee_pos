@@ -42,6 +42,19 @@ REASON_PAID_WRONG = "Nhập sai đơn đã thanh toán"
 MANUAL_REASONS = ("Khách đổi ý", "Đặt nhầm", "Khách không lấy", REASON_PAID_WRONG, REASON_OTHER)
 REASON_LEGACY = "Không ghi lý do (giao diện cũ)"
 REASON_QR_EXPIRED = "QR hết hạn không thanh toán"
+REASON_REFUND_TRANSFER = "Hoàn tiền chuyển khoản"  # quản lý hoàn tiền đơn có tiền CK cần xử lý (pos_api.resolve_payment_review)
+
+
+def clean_text(value, max_len=500):
+	"""M7 (2026-12-10): bỏ thẻ HTML / script, gộp khoảng trắng, cắt độ dài — cho lý do / ghi chú do người dùng nhập trước khi lưu
+	(lý do hủy, kết thúc đơn, trả hàng, xử lý tiền CK). Giao diện React tự escape; Desk / Comment không còn thẻ HTML."""
+	import re
+
+	from frappe.utils import strip_html
+
+	text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1\s*>", " ", str(value or ""))
+	text = strip_html(text).replace("<", "‹").replace(">", "›")
+	return re.sub(r"\s+", " ", text).strip()[:max_len]
 SOURCE_MANUAL_PAID = "Thủ công (đã thanh toán)"
 
 # Hủy đơn đã thanh toán (docstatus 1 -> 2) chỉ qua pos_api.cancel_paid_order: hàm đó đặt doc.flags[CANCEL_REASON_FLAG] = lý do
@@ -98,8 +111,8 @@ def reason_pos_stale():
 
 def cancel_text(source, reason, note=None):
 	"""Chuỗi lưu vào custom_cancel_reason: "<nguồn>: <lý do>[ — <ghi chú>]"."""
-	note = (note or "").strip()
-	return f"{source}: {reason}" + (f" — {note}" if note else "")
+	note = clean_text(note)
+	return f"{source}: {clean_text(reason, 200)}" + (f" — {note}" if note else "")
 
 
 # --- Hủy ------------------------------------------------------------------------------------------

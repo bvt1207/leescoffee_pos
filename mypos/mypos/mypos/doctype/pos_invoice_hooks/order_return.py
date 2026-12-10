@@ -159,9 +159,10 @@ def _cash_mode(profile):
 
 
 def _has_other_actual_tax(invoice):
-	from mypos.mypos.api.pos_api import _is_surcharge_row
+	from mypos.mypos.api.pos_api import _is_points_row, _is_surcharge_row
 
-	return any(t.charge_type == "Actual" and not _is_surcharge_row(t) and flt(t.tax_amount) for t in invoice.get("taxes") or [])
+	return any(t.charge_type == "Actual" and not _is_surcharge_row(t) and not _is_points_row(t) and flt(t.tax_amount)
+		for t in invoice.get("taxes") or [])
 
 
 def analyze(invoice):
