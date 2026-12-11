@@ -56,12 +56,16 @@ STEPS = (
     "s27_test_stock",
     "s28_gift_rule",  # khuyến mãi tặng hàng mẫu (2026-12-04)
     "s29_transaction_rule",  # khuyến mãi giảm trên cả hóa đơn mẫu (2026-12-05)
+    # Giai đoạn 4 (--stage 4): dữ liệu kiểm thử toàn luồng (UAT, 2026-12-11)
+    "s30_loyalty",
+    "s31_order_qr",
 )
 OPTIONAL = {"s15_demo_customer": "with_demo_customers", "s16_supplier": "with_suppliers"}
 STAGE2 = ("s17_cashier_user", "s18_pos_profile", "s19_mypos_menu")
 # Stage 3 chạy lại s19 (idempotent) để đặt cờ "Gửi pha chế" cùng đợt.
 STAGE3 = ("s19_mypos_menu", "s20_buzzer", "s21_option_group", "s22_pricing_rule", "s23_product_bundle", "s24_staff_user",
           "s25_staff_profile", "s26_user_permission", "s27_test_stock", "s28_gift_rule", "s29_transaction_rule")
+STAGE4 = ("s30_loyalty", "s31_order_qr")
 
 
 def _truthy(v):
@@ -70,15 +74,17 @@ def _truthy(v):
 
 def _select(only=None, until=None, flags=None, stage="1"):
     flags = flags or {}
-    if str(stage) not in ("1", "2", "3", "all"):
-        raise ValueError(f"--stage phải là 1, 2, 3 hoặc all, nhận '{stage}'")
+    if str(stage) not in ("1", "2", "3", "4", "all"):
+        raise ValueError(f"--stage phải là 1, 2, 3, 4 hoặc all, nhận '{stage}'")
     steps = [s for s in STEPS if s not in OPTIONAL or _truthy(flags.get(OPTIONAL[s]))]
     if str(stage) == "1":
-        steps = [s for s in steps if s not in set(STAGE2) | set(STAGE3)]
+        steps = [s for s in steps if s not in set(STAGE2) | set(STAGE3) | set(STAGE4)]
     elif str(stage) == "2":
         steps = [s for s in steps if s in STAGE2]
     elif str(stage) == "3":
         steps = [s for s in steps if s in STAGE3]
+    elif str(stage) == "4":
+        steps = [s for s in steps if s in STAGE4]
     if only:
         wanted = [s.strip() for s in (only.split(",") if isinstance(only, str) else only) if s.strip()]
         unknown = [s for s in wanted if s not in STEPS]
@@ -206,9 +212,9 @@ def _cli(argv=None):
     ap.add_argument("--company")
     ap.add_argument("--with-demo-customers", action="store_true")
     ap.add_argument("--with-suppliers", action="store_true")
-    ap.add_argument("--stage", default="1", choices=("1", "2", "3", "all"),
+    ap.add_argument("--stage", default="1", choices=("1", "2", "3", "4", "all"),
                     help="1 = dữ liệu nền s01-s16 (mặc định); 2 = thu ngân thử + POS Profile + MYPOS Menu (s17-s19); "
-                         "3 = dữ liệu test mypos 0.3.0 (s20-s27)")
+                         "3 = dữ liệu test mypos 0.3.0 (s20-s29); 4 = dữ liệu kiểm thử toàn luồng UAT (s30-s31)")
     ap.add_argument("--reset-staff-passwords", action="store_true",
                     help="s24: đặt mật khẩu dev cho 3 thu ngân + 6 nhân viên thử, lấy từ biến môi trường SEED_STAFF_PASSWORD")
     ap.add_argument("--sites-path")

@@ -211,3 +211,26 @@ ls -t ~/frappe-bench/sites/local.com/private/backups/*-database.sql.gz | head -1
 bench --site local.com restore <file -database.sql.gz vừa backup>
 bench --site local.com migrate && bench restart
 ```
+
+## Giai đoạn 4 — dữ liệu kiểm thử toàn luồng UAT (`--stage 4`, 2026-12-11)
+
+Dùng cho sheet "Script kiểm thử" + "Dữ liệu test" trong `docs/checklist_phan_quyen_khoa_luan.xlsx` (dựng bằng `tools/uat/make_uat_sheet.py`).
+
+| Bước | Việc | Số |
+|---|---|---|
+| s30_loyalty | Loyalty Program "Khách thành viên" (Single Tier: 10.000đ = 1 điểm, 1 điểm = 1.000đ, hạn 365 ngày, TK chi phí `Marketing Expenses - <abbr>`, nhóm Khách thành viên); gán cho 12 khách thành viên; SĐT 14 khách mẫu (`config.CUSTOMER_MOBILES`, chỉ ghi khi trống); điểm đầu kỳ Nguyễn Minh Anh 100, Trần Hoàng Nam 50 (Loyalty Point Entry không gắn hóa đơn + Comment "SEED UAT điểm đầu kỳ") | 1 + 14 + 2 |
+| s31_order_qr | MYPOS Order QR cho chi nhánh khóa A (Nguyễn Huệ, đã bật SePay) và B (Lê Lợi, chưa bật SePay); chi nhánh đã có mã đang bật → bỏ qua | 2 |
+
+```bash
+REPO="/mnt/c/Users/ADMIN/OneDrive/Pictures/Năm 4 UIT/ERPNEXT/PROJECTPOS"
+PY="$HOME/frappe-bench/env/bin/python"
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run.py" --site local.com --stage 4 --mode dry-run
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run.py" --site local.com --stage 4 --mode trial
+cd ~/frappe-bench/sites && "$PY" "$REPO/tools/seed/run.py" --site local.com --stage 4 --mode apply
+```
+
+Đã apply trên site dev 2026-12-11 (dry-run lại: toàn skipped).
+
+Giả lập SePay báo tiền về cho một đơn (thay chuyển tiền thật, site dev): `tools/uat/sepay_pay.py` (đọc secret HMAC của Branch, ký như SePay,
+POST vào webhook thật của site; `--delta -10000` chuyển thiếu, `--delta 5000` chuyển dư, `--amount` chuyển đúng số). Đã kiểm trên quán thử ZZTEST
+(chuyển thiếu → chờ xử lý, chuyển bù đủ → tự xác nhận, số cuối + chuyển đủ → Paid).

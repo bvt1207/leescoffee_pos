@@ -171,3 +171,29 @@ TEST_STOCK = (
     ("B", "NL-002", 250),  # Latte L cần 280 ml -> 0; Latte S/M (160/220) = 1; Bạc xỉu, trà sữa còn 1-3
     ("A", "TP-001", 12),  # 2026-11-29: Van bán hết 2 -> nâng tồn sổ 12 (khả dụng ~10 khi còn 2 đơn chưa gộp)
 )
+
+# ---------------- Giai đoạn 4 (--stage 4): dữ liệu kiểm thử toàn luồng (UAT, 2026-12-11) ----------------
+# s30: chương trình khách thành viên (Loyalty Program, Single Tier). ERPNext: điểm tích = tiền / collection_factor;
+# 1 điểm đổi được conversion_factor đồng. Chỉ gán cho khách nhóm LOYALTY["customer_group"] (khách lẻ / doanh nghiệp không tích điểm).
+LOYALTY = {
+    "name": "Khách thành viên",
+    "tier": "Thành viên",
+    "collection_factor": 10000,   # 10.000 đ = 1 điểm
+    "conversion_factor": 1000,    # 1 điểm = 1.000 đ khi đổi
+    "expiry_days": 365,
+    "expense_account_base": "Marketing Expenses",  # "<tên> - <abbr>": tài khoản chi phí khi đổi điểm (mypos options.md §10b)
+    "customer_group": "Khách thành viên",
+}
+# SĐT khách mẫu (tìm khách theo SĐT ở /pos). Chỉ ghi khi Customer.mobile_number đang trống; SĐT đã thuộc khách khác -> lỗi.
+CUSTOMER_MOBILES = {
+    "Nguyễn Minh Anh": "0901000001", "Trần Hoàng Nam": "0901000002", "Lê Ngọc Mai": "0901000003",
+    "Phạm Đức Huy": "0901000004", "Võ Thanh Thảo": "0901000005", "Đặng Quốc Bảo": "0901000006",
+    "Bùi Khánh Linh": "0901000007", "Hồ Minh Tuấn": "0901000008", "Nguyễn Thảo Vy": "0901000009",
+    "Trần Gia Hân": "0901000010", "Lê Thành Đạt": "0901000011", "Phan Nhật Minh": "0901000012",
+    "Công ty TNHH An Phúc": "0281000001", "Công ty TNHH Minh Thành": "0281000002",
+}
+# Điểm đầu kỳ để thử đổi điểm ngay (Loyalty Point Entry không gắn hóa đơn, đánh dấu bằng purchase_amount = 0 + Comment).
+OPENING_POINTS = {"Nguyễn Minh Anh": 100, "Trần Hoàng Nam": 50}
+OPENING_POINTS_MARKER = "SEED UAT điểm đầu kỳ"
+# s31: mã QR đặt món (MYPOS Order QR) — chi nhánh khóa A (đã bật SePay trên site dev) + B (chưa bật SePay: thử thông báo lỗi).
+ORDER_QR_BRANCH_KEYS = ("A", "B")
