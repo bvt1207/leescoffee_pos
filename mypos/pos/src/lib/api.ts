@@ -8,6 +8,7 @@ import type {
 	OrdersSummary,
 	PosConfig,
 	QrInfo,
+	PaymentAlert,
 	StatusBoardRow,
 	OrderStatusBoard,
 	OrderStatusConfig,
@@ -167,6 +168,11 @@ export const api = {
 	getOrderDetail: (invoice_name: string) => call<OrderDetail>("get_order_detail", { invoice_name }),
 	payCash: (invoice_name: string) => call<{ invoice_name: string; status: string; payment_status: string; amount: number; currency: string }>("pay_cash", { invoice_name }),
 	generateQr: (invoice_name: string) => call<QrInfo>("generate_qr", { invoice_name }),
+	/** Đóng mã QR (2026-12-15): server "Đang chờ" -> "Đã đóng" + tắt QR trên màn khách. Mở lại = generateQr (cùng mã). */
+	closeQr: (invoice_name: string) =>
+		call<{ invoice_name: string; closed: boolean; payment_status: string }>("close_qr", { invoice_name }),
+	/** Thanh toán trùng của đơn do chính thu ngân tạo (toast, lib/serve.ts). */
+	getPaymentAlerts: () => call<PaymentAlert[]>("get_payment_alerts"),
 	searchCustomers: (query: string) =>
 		call<CustomerOption[]>("search_customers", { query }),
 	createCustomer: (customer_name: string, mobile_no?: string) =>

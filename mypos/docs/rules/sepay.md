@@ -163,7 +163,11 @@ Một hàm `sepay._record_review_payment` (gọi SAU xác thực chữ ký):
 - **/order** (web khách): đơn QR đã nhận tiền nhưng "Cần xử lý" → stage `checking` "Đang kiểm tra thanh toán", **ẩn mã QR**, chặn sinh QR lại
   (`create_payment_qr`), thông báo không chuyển thêm + gọi nhân viên. Vẫn hiện trong "Đơn của tôi" kể cả quá 15 phút.
 - Nhật ký `sepay_payment_log` chỉ webhook ghi: sửa tay trên Desk / REST bị chặn (`sepay.guard_payment_log`) → không xóa được cờ bằng tay.
-- Kiểm: `mypos/selfcheck/payment_guard_check.py`, `chaos_sepay.py` C14a–C14b, C14x, C16c, C16e, C18.
+- **Thanh toán trùng → báo thu ngân (2026-12-15):** ngoài quản lý, Notification Log cho thu ngân tạo đơn (`owner`) + toast trên `/pos` một lần mỗi đơn
+  (`pos_api.get_payment_alerts`: đơn của chính người gọi, POS Profile của người gọi, 12 giờ gần nhất; frontend `lib/serve.ts` tải lại khi phiên bản
+  thay đổi / realtime `mypos_pos_changed`, lưới an toàn 120 giây; đã báo lưu ở localStorage `mypos_pay_alert_seen`).
+- **QR đã đóng** (`payment_status` "Đã đóng", `pos_api.close_qr`): webhook xử lý như đơn nháp thường — đủ tiền → tự xác nhận; đã thu tiền mặt → trùng.
+- Kiểm: `mypos/selfcheck/payment_guard_check.py`, `customer_display_qr_check.py` (Q7, Q8), `chaos_sepay.py` C14a–C14b, C14x, C16c, C16e, C18.
 
 **Webhook KHÔNG tạo Payment Entry**: đặt lại `payments` của invoice (1 dòng, đúng số tiền)
 rồi `save()` và `submit()` — dùng luồng `POS Invoice.payments` gốc của ERPNext.

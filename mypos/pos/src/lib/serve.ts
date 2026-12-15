@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { usePosRefresh } from "./changes";
+import { api } from "./api";
+import { formatMoney } from "../store/cart";
 import { notifyReady, unlockAudio } from "../order/alert";
 import { useServeQueue } from "../store/serveQueue";
 import { pushToast } from "../store/toasts";
@@ -43,6 +45,43 @@ export async function refreshServeQueue(quiet: string[] = []): Promise<void> {
 	notifyReady();
 }
 
+/** Thanh toán trùng (2026-12-15): đơn của chính thu ngân đã thu tiền mà tiền chuyển khoản lại về -> toast MỘT lần mỗi đơn. */
+const PAY_ALERT_SEEN_KEY = "mypos_pay_alert_seen";
+export const PAY_ALERT_TOAST_MS = 15000;
+
+function seenAlerts(): string[] {
+	try {
+		const v = JSON.parse(localStorage.getItem(PAY_ALERT_SEEN_KEY) || "[]");
+		return Array.isArray(v) ? v : [];
+	} catch {
+		return [];
+	}
+}
+
+export async function refreshPaymentAlerts(): Promise<void> {
+	let alerts;
+	try {
+		alerts = await api.getPaymentAlerts();
+	} catch {
+		return; // lỗi mạng: lần tải sau thử lại (lưới an toàn của usePosRefresh)
+	}
+	const seen = seenAlerts();
+	const fresh = (alerts || []).filter((a) => !seen.includes(a.name));
+	if (fresh.length === 0) return;
+	for (const a of fresh) {
+		pushToast(
+			`${shortOrderNo(a.name)} · ${a.label}: tiền chuyển khoản ${formatMoney(a.received, a.currency || "VND")} về sau khi đã thu — Cần xử lý (xem Đơn hàng)`,
+			{ key: `payalert:${a.name}`, ms: PAY_ALERT_TOAST_MS, dismissible: true }
+		);
+	}
+	notifyReady();
+	try {
+		localStorage.setItem(PAY_ALERT_SEEN_KEY, JSON.stringify([...seen, ...fresh.map((a) => a.name)].slice(-50)));
+	} catch {
+		/* localStorage đầy / bị chặn: bỏ qua (có thể báo lại) */
+	}
+}
+
 /**
  * Gắn MỘT lần ở App khi `enabled` (user có role POS CASHIER). Từ 2026-11-25: không poll get_serve_queue mỗi SERVE_POLL_MS nữa —
  * hỏi phiên bản thay đổi (lib/changes.ts, server chỉ đọc Redis) mỗi SERVE_POLL_MS (hoặc nhanh hơn nếu màn khác cần),
@@ -62,5 +101,10 @@ export function useServeQueuePoller(enabled: boolean): void {
 		};
 	}, [enabled]);
 
-	usePosRefresh(() => refreshServeQueue(), { enabled, intervalMs: SERVE_POLL_MS, safetyMs: SERVE_SAFETY_MS });
+	// Thanh toán trùng đi cùng nhịp: webhook ghi nhận -> bump phiên bản (realtime mypos_pos_changed / poll) -> tải lại cả hai.
+	usePosRefresh(() => Promise.all([refreshServeQueue(), refreshPaymentAlerts()]).then(() => undefined), {
+		enabled,
+		intervalMs: SERVE_POLL_MS,
+		safetyMs: SERVE_SAFETY_MS,
+	});
 }

@@ -219,3 +219,14 @@ webhook đơn QR, đổi giá sau bán, hủy Draft + xóa như job dọn đơn 
   nguyên, không chuyển đổi dữ liệu (đơn nháp cũ có đổi điểm + luật hóa đơn vẫn có thể gặp lỗi cũ khi thu tiền: hủy và tạo lại).
 - Trả hàng: ERPNext tự đảo dấu dòng Actual trên chứng từ trả; đơn đổi điểm vẫn chỉ trả toàn bộ (`returns.md`); `_has_other_actual_tax` bỏ qua dòng
   "Đổi điểm". Dòng điểm âm (Loyalty Point Entry) vẫn do MYPOS ghi lúc submit (`_record_redemption`), hủy / trả do ERPNext xóa như trước.
+
+### 9c. Tồn kho topping / đường / đá — KHÔNG quản lý (pending, chủ dự án quyết định 2026-12-15)
+
+- Hiện trạng (khảo sát 2026-12-15): lựa chọn lưu JSON `POS Invoice Item.options` (`option_resolver.validate_line_options`); topping chỉ là tiền
+  (dòng Actual "Phụ thu tùy chọn món", `pos_api._apply_option_surcharge`), không phải Item → không trừ kho nguyên liệu topping (kể cả khi có Item
+  nguyên liệu như dữ liệu demo NL-006 / NL-016 / NL-017). Đường / đá: trừ theo định mức cố định của Product Bundle món (khi đóng ca ERPNext tách
+  Packed Item), không theo mức chọn. Hủy / trả hoàn kho theo món + bundle, không có topping.
+- Phương án đã cân nhắc (chưa làm): (A) topping là Item có tồn, thêm dòng hàng — đổi giá / CTKM / VAT / báo cáo / hóa đơn in / màn Pha chế / trả hàng;
+  (B) giữ phụ thu, tự tạo phiếu xuất kho (Material Issue) theo ánh xạ giá trị tùy chọn → nguyên liệu khi thanh toán, đảo khi hủy / trả. Cả hai cần
+  quyết định nghiệp vụ (định mức theo size, thời điểm trừ, hết topping chặn hay cảnh báo, tài khoản chi phí, hoàn nguyên liệu khi trả món đã pha).
+- Quyết định: giữ topping là phí phụ thu, không quản lý tồn cho case này; chuyển vào tồn đọng cùng luồng pha nhầm / khách không nhận (`roles.md` §8).

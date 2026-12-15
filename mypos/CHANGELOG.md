@@ -5,6 +5,21 @@
 
 ## [Unreleased]
 
+### Added
+- **Đóng QR đồng bộ màn khách (2026-12-15)** — cần `bench migrate` (giá trị mới "Đã đóng" của `POS Invoice.payment_status`) + `npm run build` +
+  `bench build --app mypos` + restart: nút đóng QR ở Đơn hàng gọi `pos_api.close_qr` ("Đang chờ" -> "Đã đóng", giữ mã; màn khách `/pos/customer` tắt
+  QR ngay qua realtime / poll); mở lại QR dùng lại mã; hủy đơn "Đã đóng" vẫn phải xác nhận; tiền về sau khi đóng: đơn còn nháp đủ tiền -> tự xác
+  nhận, đơn đã thu tiền mặt -> "Thanh toán trùng" + Notification Log và toast cho thu ngân tạo đơn (`pos_api.get_payment_alerts`). Trước đây đóng QR chỉ
+  ẩn modal trên POS, màn khách vẫn hiện QR (`docs/rules/customer_display.md` §2).
+- **/order: lưu ảnh QR** — `customer_order_api.download_payment_qr` (server tự ghép URL ảnh VietQR theo dữ liệu đơn, chỉ đơn của phiên, file tải
+  xuống tên = mã đơn); nút "Lưu ảnh QR" (Web Share / tải xuống / hướng dẫn nhấn giữ), chép nội dung chuyển khoản, ghi chú hạn QR
+  (`docs/rules/order-qr.md` §8).
+- Selfcheck `customer_display_qr_check`, `order_qr_download_check` (42 test).
+
+### Pending
+- Pha nhầm / khách không nhận (hao hụt, hoàn tiền theo lý do, voucher đền bù) và tồn kho topping / đường / đá: chưa làm, chờ khảo sát nghiệp vụ
+  (`docs/rules/roles.md` §8, `docs/rules/options.md` §9c). Topping vẫn là phụ thu, không trừ kho.
+
 ### Removed
 - **Rút gọn chuyển khoản dư / thiếu (2026-12-15)** — QR thanh toán là QR động (số tiền cố định khi quét), dư / thiếu hiếm xảy ra. Gỡ: nút "Đã thu bù",
   "Xác nhận", "Hoàn tiền + hủy", "Đã hoàn" và API `pos_api.resolve_payment_review`; trạng thái "Chờ hoàn", hình thức hoàn, nhật ký thu bù / hoàn trên đơn;

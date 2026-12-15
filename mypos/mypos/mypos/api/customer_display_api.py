@@ -6,7 +6,7 @@ Trạng thái hiển thị lưu ở Redis cache theo user (`mypos_cdisplay:<user
 
 - cart  : preview_pricing(display=1) lưu kết quả đã tính (tiền KHÔNG lấy từ client).
 - order : create_draft_order, hoặc thu ngân chọn đơn Draft ở Orders (set_customer_display).
-- qr    : pos_api.generate_qr.
+- qr    : pos_api.generate_qr. Đóng QR (pos_api.close_qr, 2026-12-15) -> về "order" (vẫn hiện đơn, tắt QR).
 - paid  : hook on_submit của POS Invoice khi status = Paid (tiền mặt / webhook SePay).
 - idle  : giỏ rỗng, hủy đơn (order_cancel.cancel_draft).
 
@@ -243,6 +243,19 @@ def touch_paid(doc):
 			"invoice": doc.name,
 			"paid_at": now_datetime().isoformat(),
 		}
+		_after_commit(lambda u=user, s=new_state: _write(u, s))
+
+
+@_safe
+def touch_qr_closed(invoice_name, owner=None):
+	"""pos_api.close_qr: màn khách đang hiện QR của đơn này -> về "order" (hiện đơn, không QR). Chạy sau commit."""
+	if owner is None:
+		owner = frappe.db.get_value("POS Invoice", invoice_name, "owner")
+	for user in _users_showing(invoice_name, owner):
+		state = _read(user)
+		if state.get("phase") != "qr":
+			continue
+		new_state = {"phase": "order", "pos_profile": state.get("pos_profile"), "invoice": invoice_name}
 		_after_commit(lambda u=user, s=new_state: _write(u, s))
 
 

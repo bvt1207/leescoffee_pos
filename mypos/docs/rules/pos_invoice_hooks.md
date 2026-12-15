@@ -24,12 +24,13 @@
 ### 2.0 Trạng thái thanh toán (`payment_status`, 2026-11-25) — ĐÃ TEST PASS trên bench DEV (`1346dae`)
 
 Trước đây chỉ webhook SePay ghi "Đã thanh toán": thu tiền mặt (`pay_cash`) / submit tay giữ default "Chưa thanh toán" (lỗi đơn
-ACC-PSINV-2026-00088). Hằng giá trị ở `pos_invoice_hooks.py` (`PAYMENT_UNPAID/WAITING/PAID/CANCELLED`).
+ACC-PSINV-2026-00088). Hằng giá trị ở `pos_invoice_hooks.py` (`PAYMENT_UNPAID/WAITING/QR_CLOSED/PAID/CANCELLED`).
 
 | Trạng thái đơn | Giá trị | Nơi ghi |
 |---|---|---|
 | Nháp | Chưa thanh toán | default của Custom Field |
 | Nháp đã sinh QR | Đang chờ | `sepay.generate_qr_for_invoice` (trước ghi "Chưa thanh toán" → thẻ "Chờ QR" + xác nhận khi hủy không bao giờ chạy) |
+| Nháp, thu ngân đã đóng QR (2026-12-15) | Đã đóng | `pos_api.close_qr` (`set_value`, giữ `payment_code`); mở lại QR → "Đang chờ". Hủy vẫn phải xác nhận (force); webhook đủ tiền vẫn tự xác nhận. Cần migrate (giá trị Select mới, fixture) |
 | Submit, không phải trả hàng (Paid → Consolidated) | Đã thanh toán | hook **`before_submit`** (mọi đường: tiền mặt, webhook, Desk, QR `/order`); gán trên doc, hiện trong Version |
 | Hủy đơn đã submit | Hủy | hook `on_cancel` (`db_set`, `update_modified=False`) |
 | Hủy nháp (tay / job) | Hủy | `order_cancel.cancel_draft` (cùng `set_value` docstatus 2; đường này không chạy hook) |

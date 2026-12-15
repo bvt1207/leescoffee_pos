@@ -26,7 +26,7 @@ from ..branch_config.branch_config import (
     get_va_bank_config,
     get_sepay_qr_url,
 )
-from ..pos_invoice_hooks.pos_invoice_hooks import PAYMENT_CANCELLED, PAYMENT_PAID, PAYMENT_WAITING
+from ..pos_invoice_hooks.pos_invoice_hooks import PAYMENT_CANCELLED, PAYMENT_PAID, PAYMENT_QR_CLOSED, PAYMENT_WAITING
 
 # 2026-12-07: KHÔNG còn @frappe.whitelist — trước đây mọi user đăng nhập gọi thẳng được (không kiểm role / chi nhánh).
 # Chỉ gọi nội bộ: pos_api.generate_qr (đã kiểm role + chi nhánh), customer_order_api.create_payment_qr (token phiên khách).
@@ -60,6 +60,13 @@ def generate_qr_for_invoice(invoice_name):
 
         # Check if invoice already has a payment_code (idempotent)
         if invoice.payment_code:
+            # Mở lại QR đã đóng (2026-12-15): cùng mã thanh toán, trạng thái về "Đang chờ" (set_value: không chạy hook / save).
+            if invoice.docstatus == 0 and invoice.payment_status == PAYMENT_QR_CLOSED:
+                frappe.db.set_value("POS Invoice", invoice.name, "payment_status", PAYMENT_WAITING, update_modified=True)
+                invoice.payment_status = PAYMENT_WAITING
+                from ..pos_invoice_hooks.change_feed import bump
+
+                bump(invoice.pos_profile)
             return {
                 "invoice_name": invoice_name,
                 "payment_code": invoice.payment_code,
@@ -676,13 +683,19 @@ def _record_review_payment(invoice, payload, transaction_id, amount, expected, k
         title=REVIEW_LOG_TITLES.get(kind) or "SePay: tiền về cần xử lý ({0})".format(kind),
         message=f"invoice={invoice.name}\nowner={invoice.owner}\ntransaction={transaction_id}\namount={amount}\nexpected={expected}",
     )
-    notify_profile_managers(
+    managers = notify_profile_managers(
         invoice.pos_profile,
         _("Đơn {0}: {1}").format(invoice.name, text),
         "POS Invoice",
         invoice.name,
         fallback_all=True,
     )
+    # Thanh toán trùng (2026-12-15): báo cả thu ngân tạo đơn — Notification Log + toast trên /pos (pos_api.get_payment_alerts,
+    # tải lại khi phiên bản thay đổi tăng qua bump bên dưới / realtime mypos_pos_changed).
+    if kind == REVIEW_DUPLICATE and invoice.owner and invoice.owner not in (managers or []) and invoice.owner not in ("Guest", "Administrator"):
+        from ..pos_invoice_hooks.kitchen_status import notify_users
+
+        notify_users([invoice.owner], _("Đơn {0}: {1}").format(invoice.name, text), "POS Invoice", invoice.name)
     bump(invoice.pos_profile)
     return response
 

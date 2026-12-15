@@ -104,6 +104,37 @@ export const orderApi = {
 		call<CustomerOrder>("get_order", { session_token, invoice_name }, signal),
 };
 
+/** Tải ảnh mã QR của đơn qua server (2026-12-15, download_payment_qr): server tự ghép URL ảnh từ dữ liệu đơn, trả file tải xuống.
+ * -> File (tên = mã đơn). Lỗi -> OrderApiError với thông báo tiếng Việt của server. */
+export async function downloadPaymentQr(session_token: string, invoice_name: string): Promise<File> {
+	let response: Response;
+	try {
+		response = await fetch(`${API_BASE}.download_payment_qr`, {
+			method: "POST",
+			credentials: "same-origin",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ session_token, invoice_name }),
+		});
+	} catch {
+		throw new OrderApiError("Không kết nối được. Vui lòng kiểm tra mạng và thử lại.", 0, "NetworkError");
+	}
+	const type = response.headers.get("Content-Type") || "";
+	if (!response.ok || type.includes("json") || type.includes("html")) {
+		let data: Record<string, unknown> | null = null;
+		try {
+			data = JSON.parse(await response.text());
+		} catch {
+			data = null;
+		}
+		const excType = typeof data?.exc_type === "string" ? data.exc_type : "";
+		throw new OrderApiError(extractError(data, response.status || 500), response.status, excType);
+	}
+	const blob = await response.blob();
+	const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get("Content-Disposition") || "");
+	const name = match ? decodeURIComponent(match[1]) : `${invoice_name}.png`;
+	return new File([blob], name, { type: blob.type || "image/png" });
+}
+
 export function errorText(err: unknown): string {
 	return err instanceof Error ? err.message : String(err);
 }

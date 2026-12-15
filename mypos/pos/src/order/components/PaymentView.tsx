@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorText, OrderApiError, orderApi } from "../api";
+import { downloadPaymentQr, errorText, OrderApiError, orderApi } from "../api";
 import { clock, money, orderTypeLabel } from "../format";
 import { usePolling } from "../poll";
 import type { CustomerOrder, PaymentQr } from "../types";
@@ -30,7 +30,10 @@ export default function PaymentView({
 	const [order, setOrder] = useState<CustomerOrder | null>(null);
 	const [left, setLeft] = useState<number | null>(null);
 	const [error, setError] = useState("");
-	const [copied, setCopied] = useState(false);
+	// Khóa của ô vừa chép ("account" | "amount" | "content"), hiện "Đã chép" 2 giây.
+	const [copied, setCopied] = useState("");
+	const [saving, setSaving] = useState(false);
+	const [saveMsg, setSaveMsg] = useState("");
 	const [qrLoaded, setQrLoaded] = useState(false);
 	// Đơn vừa xác nhận thanh toán: hiện màn thành công ngắn rồi mới gọi onPaid (luồng sau đó không đổi).
 	const [paidOrder, setPaidOrder] = useState<CustomerOrder | null>(null);
@@ -121,14 +124,47 @@ export default function PaymentView({
 		return () => window.clearTimeout(t);
 	}, [paidOrder]);
 
-	const copy = async () => {
-		if (!qr) return;
+	const copy = async (key: string, text: string) => {
 		try {
-			await navigator.clipboard.writeText(qr.payment_code);
-			setCopied(true);
-			window.setTimeout(() => setCopied(false), 2000);
+			await navigator.clipboard.writeText(text);
+			setCopied(key);
+			window.setTimeout(() => setCopied((k) => (k === key ? "" : k)), 2000);
 		} catch {
 			/* trình duyệt chặn clipboard: khách tự chọn chữ */
+		}
+	};
+
+	// Lưu ảnh QR (2026-12-15): tải qua server (đúng ảnh của đơn này) -> điện thoại có Web Share (chia sẻ file) thì mở bảng chia sẻ
+	// ("Lưu hình ảnh"), không có thì tải file xuống. Khách mở app ngân hàng -> Quét QR -> chọn ảnh.
+	const saveQr = async () => {
+		setSaving(true);
+		setSaveMsg("");
+		try {
+			const file = await downloadPaymentQr(token, invoiceName);
+			const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+			if (nav.canShare && nav.share && nav.canShare({ files: [file] })) {
+				try {
+					await nav.share({ files: [file], title: `QR ${invoiceName}` });
+					setSaveMsg("Chọn \"Lưu hình ảnh\" rồi mở app ngân hàng → Quét QR → chọn ảnh vừa lưu.");
+				} catch (err) {
+					if ((err as Error)?.name !== "AbortError") throw err;
+				}
+			} else {
+				const url = URL.createObjectURL(file);
+				const a = document.createElement("a");
+				a.href = url;
+				a.download = file.name;
+				document.body.appendChild(a);
+				a.click();
+				a.remove();
+				window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+				setSaveMsg("Đã tải ảnh QR. Mở app ngân hàng → Quét QR → chọn ảnh vừa tải.");
+			}
+		} catch (err) {
+			if (err instanceof OrderApiError && err.sessionExpired) onSessionExpired();
+			else setSaveMsg(errorText(err));
+		} finally {
+			setSaving(false);
 		}
 	};
 
@@ -202,20 +238,31 @@ export default function PaymentView({
 							/>
 						</div>
 					) : null}
+					<button type="button" className="qo-btn qo-btn--primary qo-pay__save" onClick={saveQr} disabled={saving}>
+						{saving ? "Đang lấy ảnh QR…" : "Lưu ảnh QR"}
+					</button>
+					{saveMsg ? (
+						<p className="qo-fine qo-pay__save-msg" role="status">
+							{saveMsg}
+						</p>
+					) : null}
+					<p className="qo-fine">Nếu máy không lưu được: nhấn giữ ảnh QR → "Lưu ảnh".</p>
 					<div className="qo-pay__code">
 						<span className="qo-pay__code-label">Nội dung chuyển khoản</span>
 						<code className="qo-pay__code-value">{qr.payment_code}</code>
 						<button
 							type="button"
-							className={`qo-btn qo-btn--ghost qo-btn--sm qo-pay__copy${copied ? " is-done" : ""}`}
-							onClick={copy}
+							className={`qo-btn qo-btn--ghost qo-btn--sm qo-pay__copy${copied === "content" ? " is-done" : ""}`}
+							onClick={() => copy("content", qr.payment_code)}
+							aria-label="Chép nội dung chuyển khoản"
 						>
-							{copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
-							{copied ? "Đã chép" : "Chép"}
+							{copied === "content" ? <IconCheck size={16} /> : <IconCopy size={16} />}
+							{copied === "content" ? "Đã chép" : "Chép"}
 						</button>
 					</div>
 					<p className="qo-fine">
 						Quét bằng app ngân hàng. Giữ nguyên số tiền và nội dung để đơn được xác nhận tự động.
+						{qr.pay_window_minutes ? ` Mã QR hết hạn sau khoảng ${qr.pay_window_minutes} phút kể từ lúc đặt đơn.` : ""}
 					</p>
 					<div className="qo-pay__wait" aria-live="polite">
 						<span className="qo-pulse" aria-hidden="true" />

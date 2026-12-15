@@ -68,7 +68,7 @@
   - Không thuộc phạm vi hoặc không tồn tại → cùng lỗi "Không tìm thấy đơn". Đăng nhập không trả mã Customer /
     tên đã lưu (hiện tên khách vừa nhập).
   - `cart_key` (login, get_me) = HMAC(khách + mã QR) rút gọn: khóa lưu giỏ ở localStorage, không lộ mã Customer/SĐT.
-- **Dữ liệu trả khách**: không có API key, VA, POS Profile, tài khoản kế toán, tên Pricing Rule (chỉ `title`),
+- **Dữ liệu trả khách**: không có API key, VA (số tài khoản; 2026-12-15 chủ dự án chốt: màn thanh toán chỉ chép nội dung chuyển khoản), POS Profile, tài khoản kế toán, tên Pricing Rule (chỉ `title`),
   `price_list`, warehouse. Client không chọn được warehouse/uom/rate.
 - **Giới hạn tần suất** (`RATE_LIMITS`, bộ đếm Redis `mypos_rl:*`): get_shop 60/phút/IP; login 10/10 phút/IP
   và 5/10 phút/SĐT; tạo khách mới 3/giờ/IP; tạo đơn 6/10 phút/phiên + 20/10 phút/IP; sinh QR 20/10 phút/phiên;
@@ -128,6 +128,15 @@ Job `order_cancel.auto_cancel_stale_drafts` (cron `*/5 * * * *`, `doctype/pos_in
 - QR SePay dựng theo `grand_total`, webhook so `rounded_total or grand_total` (lệch có sẵn).
 
 ## 8. Frontend `/order/<token>` (giai đoạn 2)
+
+- **Lưu ảnh QR (2026-12-15):** nút "Lưu ảnh QR" ở PaymentView → `customer_order_api.download_payment_qr(session_token, invoice_name)` (Guest, POST,
+  rate limit `qr_image` 10 / 10 phút / phiên). Server tự ghép URL ảnh VietQR từ dữ liệu ĐƠN (VA + mã ngân hàng của Branch, số tiền, `payment_code`),
+  không nhận URL từ client (tham số lạ bị bỏ / từ chối); chỉ tải từ đúng máy chủ của `get_sepay_qr_url` qua https, timeout 8 giây, tối đa 2 MB, chỉ
+  ảnh; trả file tải xuống (`Content-Disposition`), tên = mã đơn. Chỉ đơn của phiên (`_own_invoice` theo sid), còn nháp, còn hạn, không "Đang kiểm tra
+  thanh toán", đã có mã QR. Lỗi mạng / ảnh lỗi → "Không tải được ảnh mã QR từ máy chủ ngân hàng…". Điện thoại có Web Share (chia sẻ file) → bảng chia
+  sẻ ("Lưu hình ảnh"); không có → tải file; luôn kèm hướng dẫn nhấn giữ ảnh. Nút chép nội dung chuyển khoản (không hiện số tài khoản / ô chép số tiền —
+  chủ dự án chốt 2026-12-15); ghi chú hạn QR theo `pay_window_minutes` (`create_payment_qr`). Không đổi luồng thanh toán / tự xác nhận. Kiểm: `selfcheck/order_qr_download_check.py` (máy chủ ảnh giả lập).
+  [Unverified] Ảnh thật lấy từ `vietqr.app` — bench cần ra internet tới máy chủ này.
 
 - **Route**: `hooks.website_route_rules` `/order/<path:app_path>` → trang `mypos_order`
   (`www/mypos_order.html` + `.py`). **Không đặt tên trang `order`**: ERPNext đã có `templates/pages/order`

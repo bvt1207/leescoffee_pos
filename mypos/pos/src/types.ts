@@ -369,6 +369,16 @@ export interface CreatedOrder {
 	buzzer_number: string | null;
 }
 
+/** Thanh toán trùng của đơn do chính thu ngân tạo (pos_api.get_payment_alerts, 2026-12-15). */
+export interface PaymentAlert {
+	name: string;
+	label: string;
+	received: number;
+	count: number;
+	currency: string;
+	at: string;
+}
+
 export interface QrInfo {
 	invoice_name: string;
 	payment_code: string;

@@ -35,6 +35,7 @@ ORDER_CHANNEL = "POS"
 LEVELS = (50, 70, 100)
 # Trạng thái pha chế: MỘT nơi ở doctype/pos_invoice_hooks/kitchen_status.py (bước tiến + trạng thái kết thúc).
 from ..doctype.pos_invoice_hooks.kitchen_status import KITCHEN_FLOW, KITCHEN_TERMINAL_STATUSES, SOLD_STATUSES  # noqa: E402
+from ..doctype.pos_invoice_hooks.pos_invoice_hooks import PAYMENT_QR_CLOSED, PAYMENT_WAITING  # noqa: E402
 # Tồn khả dụng + chặn bán vượt tồn (2026-11-29, docs/rules/stock.md).
 from ..doctype.pos_invoice_hooks.stock_availability import cached_snapshot, check_invoice_stock  # noqa: E402
 # Tên Item Attribute dùng làm size (khớp mypos_menu.py).
@@ -2118,10 +2119,11 @@ def cancel_draft_order(invoice_name, force=0, reason=None, note=None):
 	if review and review["pending"] and not int(force or 0):
 		frappe.throw(_("Đơn {0} đã nhận chuyển khoản {1} (Cần xử lý). Chỉ hủy sau khi đã hoàn tiền cho khách ngoài hệ thống.").format(
 			invoice_name, frappe.format_value(review["received"], {"fieldtype": "Currency"})))
-	if (invoice.get("payment_status") or "") == "Đang chờ" and not int(force or 0):
+	# 2026-12-15: QR đã đóng ("Đã đóng") vẫn phải xác nhận — khách có thể đã quét trước khi đóng.
+	if (invoice.get("payment_status") or "") in (PAYMENT_WAITING, PAYMENT_QR_CLOSED) and not int(force or 0):
 		frappe.throw(
 			_(
-				"Đơn {0} đã sinh mã QR và đang chờ thanh toán. "
+				"Đơn {0} đã sinh mã QR và đang chờ thanh toán (kể cả khi QR đã đóng, khách có thể đã quét). "
 				"Hãy chắc chắn khách chưa chuyển tiền trước khi hủy."
 			).format(invoice_name)
 		)
@@ -2177,6 +2179,31 @@ def cancel_paid_order(invoice_name, reason=None, note=None):
 		"message": _("Đã hủy đơn {0}.").format(invoice.name)
 		+ (_(" Đơn trả bằng chuyển khoản: hoàn tiền cho khách làm tay ngoài hệ thống.") if paid_by_bank else ""),
 	}
+
+
+@frappe.whitelist(methods=["POST"])
+def close_qr(invoice_name):
+	"""Thu ngân đóng mã QR đang hiện (khách đổi sang tiền mặt...) — 2026-12-15, docs/rules/customer_display.md §2.
+
+	Đơn nháp đang "Đang chờ" -> "Đã đóng" (giữ payment_code: mở lại QR dùng lại cùng mã); màn khách đang hiện QR của đơn -> tắt QR
+	(về hiện đơn), bắn realtime mypos_customer_display (poll dự phòng như cũ). Idempotent: gọi lại / đơn không còn nháp -> không lỗi.
+	Tiền chuyển khoản về sau khi đóng: webhook đủ tiền vẫn tự xác nhận (khách đã thật sự chuyển); đơn đã thu tiền mặt -> "Thanh toán trùng"."""
+	from ..doctype.pos_invoice_hooks.change_feed import bump
+	from .customer_display_api import touch_qr_closed
+
+	_require_sale_role()
+	row = frappe.db.get_value("POS Invoice", invoice_name, ["name", "pos_profile", "docstatus", "payment_status", "owner"], as_dict=True)
+	if not row:
+		frappe.throw(_("Không tìm thấy đơn {0}.").format(invoice_name), frappe.DoesNotExistError)
+	_rules().require_scope(row, _pos_roles())
+	closed = False
+	if cint(row.docstatus) == 0 and row.payment_status == PAYMENT_WAITING:
+		frappe.db.set_value("POS Invoice", row.name, "payment_status", PAYMENT_QR_CLOSED, update_modified=True)
+		bump(row.pos_profile)
+		closed = True
+	touch_qr_closed(row.name, row.owner)
+	return {"invoice_name": row.name, "closed": closed,
+		"payment_status": frappe.db.get_value("POS Invoice", row.name, "payment_status")}
 
 
 @frappe.whitelist()
@@ -2276,6 +2303,42 @@ def get_serve_queue():
 	# Cũ nhất (theo giờ "Đã làm") trước.
 	result.sort(key=lambda o: -o["waiting_seconds"])
 	return result
+
+
+PAYMENT_ALERT_HOURS = 12  # cửa sổ báo "Thanh toán trùng" cho thu ngân (toast; nhãn ở Đơn hàng vẫn còn sau đó)
+
+
+@frappe.whitelist()
+def get_payment_alerts():
+	"""Thanh toán trùng (tiền chuyển khoản về cho đơn ĐÃ thanh toán) của đơn do chính người gọi tạo, POS Profile của người gọi,
+	ghi nhận trong PAYMENT_ALERT_HOURS giờ gần nhất (2026-12-15). Frontend toast một lần mỗi đơn (lib/serve.ts). Không trả nhật ký thô."""
+	from frappe.utils import add_to_date
+
+	from ..doctype.sepay.sepay import REVIEW_DUPLICATE, payment_review_of
+
+	_require_sale_role()
+	profile_name = resolve_pos_profile_name()
+	rows = frappe.get_all(
+		"POS Invoice",
+		filters={
+			"pos_profile": profile_name,
+			"owner": frappe.session.user,
+			"docstatus": 1,
+			"is_return": 0,
+			"sepay_payment_log": ["like", f'%"review": "{REVIEW_DUPLICATE}"%'],
+			"modified": [">=", add_to_date(now_datetime(), hours=-PAYMENT_ALERT_HOURS)],
+		},
+		fields=["name", "sepay_payment_log", "docstatus", "currency"],
+		order_by="modified desc",
+		limit=20,
+	)
+	out = []
+	for r in rows:
+		rv = payment_review_of(r.sepay_payment_log, r.docstatus, r.name)
+		if rv and rv["pending"] and rv["kind"] == REVIEW_DUPLICATE:
+			out.append({"name": r.name, "label": rv["label"], "received": rv["received"], "count": rv["count"],
+				"currency": r.currency, "at": rv["at"]})
+	return out
 
 
 @frappe.whitelist()

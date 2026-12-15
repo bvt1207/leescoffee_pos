@@ -87,6 +87,11 @@ Nguyên tắc không được vi phạm:
   /order không hiện lại QR; khóa Thu tiền mặt ở server; Hủy cần xác nhận; đóng ca cảnh báo (`docs/rules/sepay.md` §3d). `payment_adjust_check` →
   `payment_guard_check` (vẫn 40 test). Nâng cấp: restart + `npm run build` + `bench build --app mypos`; bench cũ xóa tay `mypos/mypos/doctype/sepay/payment_adjust.py`,
   `mypos/selfcheck/payment_adjust_check.py`.
+- 2026-12-15 (vẫn 0.5.0): **đóng QR đồng bộ màn khách** (`pos_api.close_qr`, `payment_status` "Đã đóng" — cần migrate; màn khách tắt QR ngay; thu tiền mặt →
+  "Thanh toán thành công" → màn chờ; hủy → màn chờ; tiền về sau đóng: nháp đủ tiền tự xác nhận, đã thu tiền mặt → "Thanh toán trùng" + Notification Log +
+  toast thu ngân `get_payment_alerts`; `docs/rules/customer_display.md` §2, `sepay.md` §3d) và **/order lưu ảnh QR** qua server (`download_payment_qr`,
+  chép nội dung chuyển khoản; `docs/rules/order-qr.md` §8). Selfcheck `customer_display_qr_check`, `order_qr_download_check` → 42 test.
+  Pending: pha nhầm / khách không nhận, tồn kho topping (topping giữ là phụ thu; `docs/rules/roles.md` §8, `options.md` §9c).
 - Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5) — rủi ro đã biết:
   CASHIER phải giữ Create / Submit Sales Invoice và POS Invoice vì ERPNext gộp đơn khi đóng ca + dựng chứng từ trả dưới chính user thu ngân (đã kiểm
   2026-12-07, `docs/rules/roles.md` §2f); muốn thu hẹp cần API đóng ca / trả hàng chạy quyền cao; hoàn chuyển khoản làm tay (Mode of Payment Bank âm) chưa làm; MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);

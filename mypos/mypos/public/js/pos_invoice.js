@@ -61,7 +61,8 @@
 
 	function cancelDraft(frm) {
 		const doc = frm.doc;
-		const waiting = doc.payment_status === "Đang chờ";
+		// "Đã đóng" (2026-12-15): thu ngân đã đóng QR nhưng khách có thể đã quét trước -> vẫn xác nhận.
+		const waiting = doc.payment_status === "Đang chờ" || doc.payment_status === "Đã đóng";
 		const fields = reasonFields();
 		if (waiting) {
 			fields.push({

@@ -282,6 +282,18 @@ export default function Orders() {
 			await openPaid(name);
 		});
 
+	// Đóng mã QR (2026-12-15): ẩn modal ngay, server chuyển "Đang chờ" -> "Đã đóng" và tắt QR trên màn khách (/pos/customer).
+	// Mở lại = "Thanh toán QR" (cùng mã). Tiền chuyển khoản về sau khi đóng vẫn tự xác nhận nếu đủ (awaitingQr giữ để tự mở hóa đơn).
+	const closeQr = () => {
+		const name = qr?.invoice_name;
+		setQr(null);
+		if (!name) return;
+		api
+			.closeQr(name)
+			.then(() => refresh(name))
+			.catch((err: Error) => setError(err.message));
+	};
+
 	const genQr = () =>
 		run(async () => {
 			if (!detail) return;
@@ -308,7 +320,8 @@ export default function Orders() {
 				setNotice(res.message);
 			} else {
 				// Đơn "Cần xử lý" (đã nhận chuyển khoản): hủy sau khi đã hoàn tay — server yêu cầu xác nhận (force) như đơn chờ QR.
-				const waiting = detail.payment_status === "Đang chờ" || !!detail.payment_review?.pending;
+				const waiting =
+					detail.payment_status === "Đang chờ" || detail.payment_status === "Đã đóng" || !!detail.payment_review?.pending;
 				await api.cancelDraftOrder(detail.name, waiting ? 1 : 0, cancelReason, cancelNote.trim());
 			}
 			if (awaitingQr.current === detail.name) awaitingQr.current = null;
@@ -350,7 +363,8 @@ export default function Orders() {
 	const isDraft = detail?.docstatus === 0;
 	const reviewPending = !!detail?.payment_review?.pending;
 
-	const waitingQr = detail?.payment_status === "Đang chờ";
+	// "Đã đóng": thu ngân đã đóng QR nhưng khách có thể đã quét trước đó -> hủy vẫn phải xác nhận.
+	const waitingQr = detail?.payment_status === "Đang chờ" || detail?.payment_status === "Đã đóng";
 	// Draft kênh khác QR tự hủy sau pos_draft_auto_cancel_minutes (job backend); QR có hạn riêng.
 	const autoCancelMinutes = config?.pos_draft_auto_cancel_minutes ?? 0;
 	const autoCancelOf = (o: { docstatus: number; order_channel?: string; creation: string }) =>
@@ -519,6 +533,7 @@ export default function Orders() {
 										<ChannelChip channel={o.order_channel} />
 										{o.buzzer_number ? <span className="pos-tag">Bàn #{o.buzzer_number}</span> : null}
 										{o.payment_status === "Đang chờ" ? <span className="pos-tag pos-tag--warn">Chờ QR</span> : null}
+										{o.payment_status === "Đã đóng" ? <span className="pos-tag">QR đã đóng</span> : null}
 										{o.payment_review?.pending ? (
 											<span
 												className="pos-tag pos-tag--warn"
@@ -947,7 +962,7 @@ export default function Orders() {
 				/>
 			) : null}
 
-			<QrModal qr={qr} onClose={() => setQr(null)} />
+			<QrModal qr={qr} onClose={closeQr} />
 			<ReceiptModal
 				key={receipt ? `${receipt.order.name}-${receipt.forced}` : "none"}
 				order={receipt?.order ?? null}

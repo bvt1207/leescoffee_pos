@@ -162,4 +162,6 @@ export interface PaymentQr {
 	amount: number;
 	expires_at: string;
 	expires_in: number;
+	/** Hạn thanh toán (phút) theo cấu hình server (QR_PAY_WINDOW_MINUTES). */
+	pay_window_minutes?: number;
 }

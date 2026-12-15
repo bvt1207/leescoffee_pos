@@ -76,6 +76,10 @@ def check_everything(include_write=True, only=None):
 		("invoice_lifecycle_check", "check_invoice_lifecycle"),
 		# 2026-12-15: chuyển khoản lệch / trùng chỉ gắn cờ "Cần xử lý" (thay payment_adjust_check, thu bù / hoàn đã gỡ; docs/rules/sepay.md §3d)
 		("payment_guard_check", "check_payment_guard"),
+		# 2026-12-15: đóng QR trên POS đồng bộ màn khách + báo thu ngân thanh toán trùng (docs/rules/customer_display.md §2)
+		("customer_display_qr_check", "check_customer_display_qr"),
+		# 2026-12-15: /order lưu ảnh QR qua server, chép số tài khoản / số tiền / nội dung (docs/rules/order-qr.md §8)
+		("order_qr_download_check", "check_order_qr_download"),
 	]
 	FAIL_RE = re.compile(r"^\s*FAIL\b", re.M)
 	PASS_RE = re.compile(r"^\s*(?:PASS\b|OK\s)", re.M)

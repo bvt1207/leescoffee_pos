@@ -58,6 +58,7 @@ RATE_LIMITS = {
 	"order_session": (6, 600),
 	"order_ip": (20, 600),
 	"qr_session": (20, 600),
+	"qr_image": (10, 600),  # tải ảnh QR qua server (download_payment_qr, 2026-12-15)
 	"read_session": (120, 60),  # poll 5 giây = 12 lần/phút
 	# get_my_orders (lịch sử theo khách): theo SĐT chặt, theo IP rộng (nhiều khách chung wifi quán).
 	"orders_mobile": (60, 60),
@@ -812,7 +813,84 @@ def create_payment_qr(session_token, invoice_name):
 		"amount": flt(res.get("amount")),
 		"expires_at": str(_expires_at(row.creation)),
 		"expires_in": _expires_in(row.creation),
+		# 2026-12-15: số phút hạn QR theo cấu hình (ghi chú trên màn thanh toán). Không trả số tài khoản (VA) cho khách.
+		"pay_window_minutes": PAY_WINDOW_MINUTES,
 	}
+
+
+def _bank_of(invoice_name):
+	from ..doctype.branch_config.branch_config import get_va_bank_config
+
+	cfg = get_va_bank_config(invoice_name)
+	return {"va_account": cfg.get("va_account") or "", "bank_code": cfg.get("bank_code") or ""}
+
+
+QR_IMAGE_TIMEOUT_SECONDS = 8
+QR_IMAGE_MAX_BYTES = 2 * 1024 * 1024
+QR_IMAGE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/svg+xml": "svg"}
+MSG_QR_IMAGE_FAILED = "Không tải được ảnh mã QR từ máy chủ ngân hàng. Vui lòng thử lại, hoặc nhấn giữ ảnh QR trên màn hình để lưu."
+
+
+def _qr_image_host():
+	"""Máy chủ ảnh VietQR hợp lệ: lấy từ chính hàm dựng URL (một nơi), không nhận từ client."""
+	from urllib.parse import urlparse
+
+	from ..doctype.branch_config.branch_config import get_sepay_qr_url
+
+	return urlparse(get_sepay_qr_url("0", "X", 0, "X")).netloc
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def download_payment_qr(session_token, invoice_name):
+	"""Tải ảnh mã QR của đơn qua server để khách lưu / chia sẻ rồi quét trong app ngân hàng (2026-12-15).
+
+	- Chỉ đơn của PHIÊN đang xem (_own_invoice theo sid), còn nháp, còn hạn, không "Đang kiểm tra thanh toán", đã sinh mã QR.
+	- URL ảnh do server ghép từ dữ liệu của đơn (tài khoản / ngân hàng của Branch, số tiền, mã thanh toán) — không nhận URL từ client;
+	  chỉ tải từ đúng máy chủ ảnh VietQR, https, có giới hạn thời gian và dung lượng.
+	- Trả file tải xuống (Content-Disposition: attachment), tên file = mã đơn.
+	"""
+	from urllib.parse import urlparse
+
+	import requests
+
+	from ..doctype.branch_config.branch_config import get_sepay_qr_url
+
+	s = _session(session_token)
+	_rate("qr_image", s.sid)
+	row = _own_invoice(s, invoice_name)
+	if row.docstatus == 2:
+		frappe.throw(_("Đơn đã hủy hoặc hết hạn. Vui lòng đặt lại."))
+	if row.docstatus != 0:
+		frappe.throw(_("Đơn đã được thanh toán."))
+	if _checking(row):
+		frappe.throw(_("Quán đã nhận chuyển khoản cho đơn này và đang kiểm tra. Vui lòng KHÔNG chuyển thêm, gọi nhân viên tại quầy."))
+	if _expired(row.creation):
+		frappe.throw(_("Đơn đã hết hạn thanh toán. Vui lòng đặt lại."))
+	if not row.payment_code:
+		frappe.throw(_("Đơn chưa có mã QR thanh toán. Vui lòng mở lại màn thanh toán."))
+
+	profile = _profile(s.branch)
+	shift = _open_shift(profile)
+	with _as_user(shift.user):
+		bank = _bank_of(row.name)
+	url = get_sepay_qr_url(bank["va_account"], bank["bank_code"], flt(row.rounded_total or row.grand_total), row.payment_code)
+	parsed = urlparse(url)
+	if not url or parsed.scheme != "https" or parsed.netloc != _qr_image_host():
+		frappe.throw(_(MSG_QR_IMAGE_FAILED))
+	try:
+		resp = requests.get(url, timeout=QR_IMAGE_TIMEOUT_SECONDS, stream=True, allow_redirects=False)
+		ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+		data = resp.raw.read(QR_IMAGE_MAX_BYTES + 1, decode_content=True) if resp.status_code == 200 else b""
+	except requests.RequestException:
+		frappe.log_error(title="MYPOS /order: tải ảnh QR thất bại", message=f"invoice={row.name}\n{frappe.get_traceback()[-1500:]}")
+		frappe.throw(_(MSG_QR_IMAGE_FAILED))
+	if resp.status_code != 200 or ctype not in QR_IMAGE_TYPES or not data or len(data) > QR_IMAGE_MAX_BYTES:
+		frappe.log_error(title="MYPOS /order: ảnh QR không hợp lệ",
+			message=f"invoice={row.name}\nstatus={resp.status_code}\ntype={ctype}\nbytes={len(data or b'')}")
+		frappe.throw(_(MSG_QR_IMAGE_FAILED))
+	frappe.local.response.filename = f"{row.name}.{QR_IMAGE_TYPES[ctype]}"
+	frappe.local.response.filecontent = data
+	frappe.local.response.type = "download"
 
 
 def _mobile_of(customer):

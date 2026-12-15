@@ -363,6 +363,9 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 | `pos_api.cancel_draft_order` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role`; 2026-12-07: phạm vi chi nhánh, người tạo / chủ ca, nháp ca cũ chỉ quản lý (§2f); 2026-12-15: đơn "Cần xử lý" hủy được khi `force=1` (sau khi hoàn tay). Chưa làm: `force=1` chỉ MANAGER |
 | `pos_api.cancel_paid_order` | **ĐÃ LÀM** (2026-12-07): POS MANAGER (bếp Chưa làm, ca đang mở) / SM / Administrator (bỏ qua điều kiện); lý do bắt buộc (§2f) |
 | `pos_api.generate_qr` | **ĐÃ LÀM** (2026-12-07): `_require_sale_role` + phạm vi chi nhánh |
+| `pos_api.close_qr` | **ĐÃ LÀM** (2026-12-15, POST): `_require_sale_role` + phạm vi chi nhánh; "Đang chờ" → "Đã đóng", tắt QR màn khách (`customer_display.md` §2) |
+| `pos_api.get_payment_alerts` | **ĐÃ LÀM** (2026-12-15): `_require_sale_role`; chỉ đơn do chính người gọi tạo, POS Profile của người gọi (`sepay.md` §3d) |
+| `customer_order_api.download_payment_qr` | Guest + token phiên (2026-12-15): chỉ đơn của phiên, URL ảnh do server ghép (`order-qr.md` §8) |
 | `pos_api.get_serve_queue` | **ĐÃ LÀM** (2026-11-23): `_require_sale_role`, lọc POS Profile của người gọi (§7b). `confirm_pickup` đã bỏ |
 | `pos_api.get_status_board` | KITCHEN, CASHIER, MANAGER |
 | `pos_api.get_kitchen_orders` | ĐÃ LÀM (§7) — lọc theo `KITCHEN_TABS_BY_ROLE` |
@@ -390,6 +393,13 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
   bảng `tabSeries`). [Inference, theo cơ chế rollback theo request của Frappe; sau A5a các kiểm toàn vẹn của `chaos_branches` (GL cân, tổng thanh toán, mỗi profile ≤ 1 ca mở) vẫn PASS] phiếu bị rollback cả giao dịch, không ghi nửa chừng; bấm đóng ca lại là xong. Chưa kiểm trường hợp ca ≥ 10 đơn (ERPNext gộp bằng job nền). Form POS Closing Entry báo tiếng Việt
   "Hệ thống đang bận, vui lòng bấm đóng ca lại." (`public/js/pos_closing_entry.js`, bắt `QueryDeadlockError` / `QueryTimeoutError` chỉ khi đang ở form
   này). `chaos_branches` A5a vẫn FAIL có chủ đích (ghi nhận rủi ro).
+
+**Tồn đọng nghiệp vụ — pending (chủ dự án quyết định 2026-12-15):**
+- **Pha nhầm / khách không nhận:** Luồng xử lý khi pha nhầm / khách không nhận (hao hụt, hoàn tiền theo lý do, voucher đền bù): chưa làm, chờ khảo sát
+  nghiệp vụ. Hiện chỉ có kết thúc đơn "Khách không nhận" / "Không thực hiện được" (§2f) và trả đơn theo `returns.md`.
+- **Tồn kho topping / đường / đá:** không quản lý. Topping là phụ thu (dòng "Phụ thu tùy chọn món" trong Thuế và phụ phí, `options.md` §9), không trừ
+  nguyên liệu topping; đường / đá trừ theo định mức cố định của Product Bundle, không theo mức chọn. Khảo sát + 2 phương án (Item topping / phiếu xuất
+  kho theo ánh xạ) ghi ở `options.md` §9c; chưa làm vì cần nhiều nghiệp vụ và đổi code lớn.
 
 ## 9. Trả đơn (0.5.0, `returns.md`)
 

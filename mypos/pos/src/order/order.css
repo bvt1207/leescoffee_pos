@@ -1650,6 +1650,16 @@ button:disabled {
 	background: var(--qo-card);
 }
 
+.qo-pay__save {
+	width: 100%;
+	margin: 12px 0 4px;
+	min-height: 44px;
+}
+
+.qo-pay__save-msg {
+	margin: 4px 0;
+}
+
 .qo-pay__copy.is-done {
 	border-color: var(--pos-success);
 	color: var(--pos-success);

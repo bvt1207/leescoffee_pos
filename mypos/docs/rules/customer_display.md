@@ -25,12 +25,17 @@
 | Giỏ về rỗng | `set_customer_display("idle")` — chỉ áp khi đang `cart`/`idle` (không xóa đơn vừa tạo) | idle |
 | Tạo đơn | `create_draft_order` → `touch_order` (sau commit) | order |
 | Chọn đơn Draft ở Orders | `set_customer_display("order", invoice)` — đơn cùng POS Profile, docstatus 0, không trả hàng; bỏ qua đơn QR | order |
-| Sinh QR | `pos_api.generate_qr` → `touch_order(qr=...)` | qr |
+| Sinh QR / mở lại QR | `pos_api.generate_qr` → `touch_order(qr=...)` (mở lại: cùng mã, `payment_status` "Đã đóng" → "Đang chờ") | qr |
+| Thu ngân đóng QR (2026-12-15) | `pos_api.close_qr` → `touch_qr_closed`: `payment_status` "Đang chờ" → "Đã đóng" (giữ mã), màn khách tắt QR, vẫn hiện đơn | order |
 | Paid (tiền mặt / webhook) | hook `on_submit` → `touch_paid`: chỉ user (owner / người thao tác) đang hiện đúng đơn | paid |
 | Hủy Draft (tay / job) | `order_cancel.cancel_draft` → `touch_cancelled` | idle |
 
 - Điểm móc bọc `_safe` (lỗi chỉ Error Log, không chặn bán hàng / thanh toán); ghi từ hook đi qua `frappe.db.after_commit`
   (cache không theo giao dịch: tránh báo Paid khi submit bị rollback).
+- **Đóng QR phải qua server** (2026-12-15): trước đây nút đóng QR ở Orders chỉ ẩn modal trên POS → màn khách vẫn hiện QR. Nay frontend gọi
+  `close_qr`; sau đó thu tiền mặt → `paid` ("Thanh toán thành công" `PAID_HOLD_SECONDS`) → idle; hủy đơn → idle. Tiền chuyển khoản về sau khi đóng QR:
+  đơn còn nháp + đủ tiền → tự xác nhận (khách đã thật sự chuyển); đơn đã thu tiền mặt → "Thanh toán trùng" (`sepay.md` §3d). Kiểm:
+  `selfcheck/customer_display_qr_check.py`.
 - Web đặt món QR (`customer_order_api`) dùng hàm nội bộ, **không** đi qua các điểm móc → không làm nhảy màn khách.
 - `get_customer_display_state(since)`: `since == v` → `{v, unchanged}` (chỉ đọc cache). State khác POS Profile hiện tại → idle.
 

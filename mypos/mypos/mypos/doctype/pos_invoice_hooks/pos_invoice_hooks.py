@@ -9,7 +9,8 @@ Hooks for POS Invoice DocType to handle MYPOS business logic.
 - payment_status (Custom Field "Trạng thái thanh toán", 2026-11-25): MỘT nơi tính theo trạng thái đơn —
   before_submit -> "Đã thanh toán" (mọi đường: tiền mặt, webhook SePay, submit tay trên Desk, đơn QR);
   on_cancel -> "Hủy". Đơn trả hàng (is_return) không đụng. Hủy đơn nháp (order_cancel.cancel_draft, không qua hook)
-  ghi "Hủy" trong cùng set_value. Sinh QR (sepay.generate_qr_for_invoice) ghi "Đang chờ".
+  ghi "Hủy" trong cùng set_value. Sinh QR (sepay.generate_qr_for_invoice) ghi "Đang chờ"; thu ngân đóng QR
+  (pos_api.close_qr, 2026-12-15) ghi "Đã đóng"; mở lại QR -> "Đang chờ" (cùng mã thanh toán).
 """
 
 import frappe
@@ -22,6 +23,7 @@ from .kitchen_status import KITCHEN_TERMINAL_STATUSES, SOLD_STATUSES, is_termina
 # Giá trị Select của POS Invoice.payment_status (fixtures/custom_field.json) — dùng chung, không gõ lại chuỗi.
 PAYMENT_UNPAID = "Chưa thanh toán"
 PAYMENT_WAITING = "Đang chờ"
+PAYMENT_QR_CLOSED = "Đã đóng"  # thu ngân đóng QR (khách đổi sang tiền mặt); webhook đủ tiền vẫn tự xác nhận
 PAYMENT_PAID = "Đã thanh toán"
 PAYMENT_CANCELLED = "Hủy"
 

@@ -340,7 +340,7 @@
     "fieldname": "payment_status",
     "label": "Trạng thái thanh toán",
     "fieldtype": "Select",
-    "options": "Chưa thanh toán\nĐang chờ\nĐã thanh toán\nHủy",
+    "options": "Chưa thanh toán\nĐang chờ\nĐã đóng\nĐã thanh toán\nHủy",
     "insert_after": "payment_code",
     "hidden": 0,
     "reqd": 0,
