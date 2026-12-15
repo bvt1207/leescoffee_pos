@@ -144,39 +144,12 @@ export interface MenuGroup {
 	items: MenuItem[];
 }
 
-/** Tiền chuyển khoản về nhưng KHÔNG tự xác nhận (2026-12-10): số tiền lệch hoặc về sau khi ca của người tạo đơn đã đóng.
- * Đơn giữ nháp; quản lý xử lý tay. Server tính từ sepay_payment_log. */
-export interface PaymentReviewResolution {
-	resolution: "confirm" | "refund";
-	by: string;
-	by_name: string;
-	at: string;
-	reason: string;
-	received: number;
-	/** Tiền khách chuyển vượt số cần thu phát sinh ở lần xử lý này (-> Chờ hoàn). */
-	excess?: number;
-	refunded?: number;
-	refund_note?: string;
-}
-
-/** Một lần ghi nhận thu bù / hoàn tiền làm tay ngoài hệ thống (2026-12-10). */
-export interface PaymentAdjustment {
-	type: "collect" | "refund";
-	method: "cash" | "bank";
-	method_label: string;
-	mode_of_payment?: string;
-	amount: number;
-	reason: string;
-	note: string;
-	by: string;
-	by_name: string;
-	at: string;
-	pos_opening_entry?: string;
-}
-
+/** Tiền chuyển khoản về nhưng KHÔNG tự xác nhận (2026-12-10; rút gọn 2026-12-15): lệch số tiền, về sau đóng ca / hết hạn QR,
+ * giá lệch, nhiều mã, thanh toán trùng. Cờ "Cần xử lý" chỉ để xem — không có nút xử lý, nhân viên xử lý tay ngoài hệ thống.
+ * Server tính từ sepay_payment_log. */
 export interface PaymentReview {
 	kind: "amount_mismatch" | "closed_shift" | "qr_expired" | "duplicate" | "price_mismatch" | "ambiguous";
-	/** "Chuyển thiếu" | "Chuyển dư" | "Tiền về sau đóng ca" */
+	/** "Chuyển thiếu" | "Chuyển dư" | "Tiền về sau đóng ca" | "Thanh toán trùng" ... */
 	label: string;
 	/** Tổng tiền đã nhận (các giao dịch cần xử lý). */
 	received: number;
@@ -186,24 +159,8 @@ export interface PaymentReview {
 	count: number;
 	transaction_id: string;
 	at: string;
-	/** true = còn tiền về chưa được quản lý xử lý (khóa Thu tiền mặt / Hủy đơn, server cũng chặn). */
+	/** true = cờ "Cần xử lý": đơn nháp đã nhận tiền (server khóa Thu tiền mặt), hoặc thanh toán trùng trên đơn đã thanh toán. */
 	pending: boolean;
-	/** Lần xử lý gần nhất của quản lý (Xác nhận / Hoàn tiền), null nếu chưa. */
-	resolution: PaymentReviewResolution | null;
-	/** pending = đơn nháp chờ xử lý; refund_due = còn tiền dư / trùng chưa hoàn ("Chờ hoàn"); done. */
-	status: "pending" | "refund_due" | "done";
-	sepay_received: number;
-	collected_cash: number;
-	collected_bank: number;
-	excess: number;
-	refunded: number;
-	refund_due: number;
-	adjustments: PaymentAdjustment[];
-	/** Chỉ ở chi tiết đơn: quyền của người gọi (thu ngân chủ ca / quản lý chi nhánh). */
-	can_resolve?: boolean;
-	can_confirm?: boolean;
-	can_collect?: boolean;
-	can_refund?: boolean;
 }
 
 export interface OrderSummary {

@@ -263,19 +263,11 @@ def sepay_webhook():
         # 5a. Ca của người tạo đơn đã đóng (2026-12-10, docs/rules/sepay.md §3d): KHÔNG submit (ERPNext gom đơn theo owner ->
         #     đơn sẽ mồ côi nếu submit trong ca người khác, hoặc lỗi khi không có ca mở). Giữ Draft, ghi "Tiền về sau đóng ca",
         #     báo quản lý xử lý tay. Không đổi owner.
-        # 5-. Đơn đang chờ quản lý xử lý (đã có tiền về trước đó): mọi giao dịch mới cũng chỉ ghi nhận, cộng dồn (không tự xác nhận).
+        # 5-. Đơn đã "Cần xử lý" (có tiền về trước đó): mọi giao dịch mới cũng chỉ ghi nhận, không tự xác nhận (2026-12-15: bỏ tự xác nhận
+        #     khi chuyển bù đủ — QR động nên lệch tiền rất hiếm, xử lý tay ngoài hệ thống).
         pending = payment_review_of(invoice.get("sepay_payment_log"), invoice.docstatus, invoice.name)
         if pending and pending["pending"]:
-            res = _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, pending["kind"])
-            # Khách chuyển BÙ qua SePay (đúng mã đơn) làm tổng đã nhận ĐỦ (không dư) -> tự xác nhận (quyết định chủ dự án 2026-12-10).
-            # Chỉ với lệch số tiền, người tạo đơn còn ca mở, đơn QR chưa quá hạn. Dư / trường hợp khác: vẫn chờ nhân viên.
-            if pending["kind"] == REVIEW_AMOUNT and _owner_shift_open(invoice) and not _qr_expired(invoice):
-                after = payment_review_of(frappe.db.get_value("POS Invoice", invoice.name, "sepay_payment_log"), 0, invoice.name)
-                if after and after["pending"] and abs(flt(after["diff"])) <= 0.01:
-                    with _as_system_user():
-                        confirm_payment(invoice.name, "SePay", "SePay (tự động)", "Khách chuyển bù đủ qua SePay (tự động xác nhận)")
-                    res = {"success": True, "message": "Đã nhận đủ tiền (chuyển bù); đơn được xác nhận.", "invoice_name": invoice.name}
-            return res
+            return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, pending["kind"])
 
         if not _owner_shift_open(invoice):
             return _record_review_payment(invoice, payload, transaction_id, amount, expected_amount, REVIEW_CLOSED_SHIFT)
@@ -482,7 +474,7 @@ REVIEW_EXPIRED = "qr_expired"  # đơn QR khách tự đặt đã quá hạn tha
 REVIEW_DUPLICATE = "duplicate"  # đơn đã thanh toán (tiền mặt / CK khác) mà tiền CK lại về (Q6b)
 REVIEW_PRICE = "price_mismatch"  # giá dòng lệch bảng giá hiện tại (Q9)
 REVIEW_AMBIGUOUS = "ambiguous"  # nội dung chuyển khoản chứa nhiều mã đơn (M5)
-# Kind chặn tiền mặt / hủy nháp cho tới khi quản lý xử lý (đơn Draft). Đơn đã thanh toán (trùng) chỉ cần ghi hoàn.
+# Đơn Draft có mục review: khóa Thu tiền mặt ở server, cờ "Cần xử lý" ở màn Đơn hàng; xử lý tay ngoài hệ thống (2026-12-15).
 REVIEW_LABELS = {
     REVIEW_CLOSED_SHIFT: "Tiền về sau đóng ca",
     REVIEW_EXPIRED: "Tiền về sau hết hạn",
@@ -494,21 +486,6 @@ REVIEW_LOG_TITLES = {
     # Giữ tiêu đề cũ cho thanh toán trùng (selfcheck order_qr_selftest 8g2 đếm tiêu đề này).
     REVIEW_DUPLICATE: "SePay: giao dịch cho đơn đã submit, cần đối soát",
 }
-RESOLVE_CONFIRM = "confirm"
-RESOLVE_REFUND = "refund"
-RESOLVE_COLLECT = "collect"
-
-# Ghi nhận thu bù / hoàn tiền làm TAY ngoài hệ thống (2026-12-10, docs/rules/sepay.md §3f). Bản ghi trong sepay_payment_log, cấu trúc cố định:
-# {"adj": ADJ_SCHEMA, "type": collect|refund, "method": cash|bank, "mode_of_payment", "amount" (> 0), "reason", "note", "by", "by_name",
-#  "at", "pos_profile", "pos_opening_entry" (ca đang mở lúc ghi; hoàn tiền mặt trừ vào két của ca này)}.
-ADJ_SCHEMA = 1
-ADJ_COLLECT = "collect"
-ADJ_REFUND = "refund"
-METHOD_CASH = "cash"
-METHOD_BANK = "bank"
-ADJ_METHODS = (METHOD_CASH, METHOD_BANK)
-ADJ_MARKER = '"adj": '
-METHOD_LABELS = {METHOD_CASH: "Tiền mặt", METHOD_BANK: "Chuyển khoản"}
 # Chuỗi có trong JSON (json.dumps mặc định) -> lọc SQL nhanh (job tự hủy bỏ qua đơn có mục này). Khai ở order_cancel (một nơi).
 from ..pos_invoice_hooks.order_cancel import REVIEW_LOG_MARKER  # noqa: E402
 
@@ -543,181 +520,41 @@ def _parse_log(log_text, invoice_name=None):
     return [e for e in (log if isinstance(log, list) else [log]) if isinstance(e, dict)]
 
 
-def _valid_adj(entry, invoice_name=None):
-    """Bản ghi thu bù / hoàn hợp lệ -> dict chuẩn hóa; sai cấu trúc -> None + Error Log (bỏ qua bản ghi, không lỗi)."""
-    import math
-
-    try:
-        amount = float(entry.get("amount"))
-        ok = (int(entry.get("adj")) == ADJ_SCHEMA and entry.get("type") in (ADJ_COLLECT, ADJ_REFUND)
-            and entry.get("method") in ADJ_METHODS and math.isfinite(amount) and amount > 0 and entry.get("at"))
-    except (TypeError, ValueError):
-        ok = False
-    if not ok:
-        frappe.log_error(title="MYPOS: bỏ qua bản ghi thu bù / hoàn sai cấu trúc", message=f"invoice={invoice_name}\n{str(entry)[:500]}")
-        return None
-    return frappe._dict({k: entry.get(k) for k in ("type", "method", "mode_of_payment", "reason", "note", "by", "by_name", "at",
-        "pos_profile", "pos_opening_entry")}, amount=amount)
-
-
-def adjustments_of(log_text, invoice_name=None):
-    """Các bản ghi thu bù / hoàn hợp lệ của đơn (theo thứ tự ghi)."""
-    if not log_text or ADJ_MARKER not in log_text:
-        return []
-    return [a for a in (_valid_adj(e, invoice_name) for e in _parse_log(log_text, invoice_name) if "adj" in e) if a]
-
-
 def payment_review_of(log_text, docstatus=0, invoice_name=None):
-    """Tiền chuyển khoản cần xử lý / thu bù / hoàn của đơn -> dict | None (None = đơn chưa từng có tiền về cần xử lý).
+    """Tiền chuyển khoản về nhưng KHÔNG tự xác nhận -> dict | None (None = đơn chưa từng có tiền về cần xử lý). 2026-12-15 rút gọn.
 
-    {kind, label, status, pending, expected, sepay_received, collected_cash, collected_bank, received, diff, count, transaction_id, at,
-     excess, refunded, refunded_cash, refunded_bank, refund_due, adjustments, resolution}
-    - "Đợt" hiện tại = các mục SAU lần xử lý (resolution) gần nhất. pending = đơn NHÁP còn tiền về chưa xử lý.
-    - received = tiền SePay của đợt + thu bù (tiền mặt / chuyển khoản ngoài SePay) của đợt; diff = received - expected.
-    - excess (dư phải hoàn) = Σ phần dư lúc xác nhận + Σ tiền "Thanh toán trùng" + Σ tiền của lần "Hoàn tiền + hủy";
-      refund_due = excess - Σ đã hoàn (>= 0). status: pending | refund_due ("Chờ hoàn") | done."""
+    {kind, label, pending, expected, received, diff, count, transaction_id, at}
+    - received = tổng tiền các giao dịch "review" (cộng dồn); diff = received - expected (mục mới nhất).
+    - pending (cờ "Cần xử lý"): đơn NHÁP còn tiền về chưa xử lý, hoặc thanh toán trùng trên đơn đã thanh toán (chỉ để xem).
+    Không có nút xử lý: nhân viên xử lý tay ngoài hệ thống (hoàn tiền / hủy đơn). Mục "resolution" của dữ liệu cũ (trước 2026-12-15):
+    các mục review TRƯỚC nó coi như đã xử lý."""
     if not log_text or REVIEW_LOG_MARKER not in log_text:
         return None
     log = _parse_log(log_text, invoice_name)
     if not any(e.get("review") for e in log):
         return None
-    last_res_idx, resolution = -1, None
-    for i, e in enumerate(log):
-        if e.get("resolution"):
-            last_res_idx, resolution = i, e
-    current = log[last_res_idx + 1:]
-    entries = [e for e in current if e.get("review")]
+    last_res_idx = max((i for i, e in enumerate(log) if e.get("resolution")), default=-1)
+    entries = [e for e in log[last_res_idx + 1:] if e.get("review")]
     shown = entries or [e for e in log if e.get("review")]
     last = shown[-1]
-    sepay_received = flt(sum(flt(e.get("transferAmount")) for e in shown))
-    cur_adj = [a for a in (_valid_adj(e, invoice_name) for e in current if "adj" in e) if a]
-    collected_cash = flt(sum(a.amount for a in cur_adj if a.type == ADJ_COLLECT and a.method == METHOD_CASH))
-    collected_bank = flt(sum(a.amount for a in cur_adj if a.type == ADJ_COLLECT and a.method == METHOD_BANK))
-    received = sepay_received + collected_cash + collected_bank
+    received = flt(sum(flt(e.get("transferAmount")) for e in shown))
     expected = flt(last.get("expected"))
     kinds = [e.get("review") for e in shown]
     kind = next((k for k in (REVIEW_CLOSED_SHIFT, REVIEW_EXPIRED, REVIEW_DUPLICATE, REVIEW_PRICE, REVIEW_AMBIGUOUS) if k in kinds),
         REVIEW_AMOUNT)
     diff = received - expected
-    all_adj = adjustments_of(log_text, invoice_name)
-    refunds = [a for a in all_adj if a.type == ADJ_REFUND]
-    excess = flt(sum(flt(e.get("excess")) for e in log if e.get("resolution"))) + flt(
-        sum(flt(e.get("transferAmount")) for e in log if e.get("review") == REVIEW_DUPLICATE))
-    refunded = flt(sum(a.amount for a in refunds))
-    refund_due = max(0.0, flt(excess - refunded, 2))
-    pending = bool(entries) and cint(docstatus) == 0 and kind != REVIEW_DUPLICATE
-    status = "pending" if pending else ("refund_due" if refund_due > 0.01 else "done")
-    label = review_label(kind, diff) if pending or kind == REVIEW_DUPLICATE else (_("Chờ hoàn") if status == "refund_due" else review_label(kind, diff))
-    out = {
+    pending = bool(entries) and (cint(docstatus) == 0 or (kind == REVIEW_DUPLICATE and cint(docstatus) == 1))
+    return {
         "kind": kind,
-        "label": label,
-        "status": status,
+        "label": review_label(kind, diff),
         "pending": pending,
         "expected": expected,
-        "sepay_received": sepay_received,
-        "collected_cash": collected_cash,
-        "collected_bank": collected_bank,
         "received": received,
         "diff": diff,
         "count": len(shown),
         "transaction_id": last.get("transaction_id") or "",
         "at": last.get("received_at") or "",
-        "excess": excess,
-        "refunded": refunded,
-        "refunded_cash": flt(sum(a.amount for a in refunds if a.method == METHOD_CASH)),
-        "refunded_bank": flt(sum(a.amount for a in refunds if a.method == METHOD_BANK)),
-        "refund_due": refund_due,
-        "adjustments": [dict(a, method_label=_(METHOD_LABELS.get(a.method, a.method))) for a in all_adj],
-        "resolution": None,
     }
-    if resolution:
-        out["resolution"] = {k: resolution.get(k) for k in ("resolution", "by", "by_name", "at", "reason", "received", "excess",
-            "refunded", "refund_note")}
-    return out
-
-
-def has_pending_review(log_text, docstatus=0):
-    rv = payment_review_of(log_text, docstatus)
-    return bool(rv and rv["pending"])
-
-
-def _append_log(invoice_name, entry):
-    row = frappe.db.sql("SELECT `sepay_payment_log` FROM `tabPOS Invoice` WHERE `name` = %s FOR UPDATE", (invoice_name,), as_dict=True)[0]
-    log = _parse_log(row.sepay_payment_log, invoice_name)
-    log.append(entry)
-    # Giữ 200 mục cuối (bản ghi thu bù / hoàn cần giữ đủ để đối soát ca).
-    frappe.db.set_value("POS Invoice", invoice_name, "sepay_payment_log", _json.dumps(log[-200:], ensure_ascii=False),
-        update_modified=True)
-
-
-def _now_str():
-    return frappe.utils.now_datetime().strftime("%Y-%m-%d %H:%M:%S")
-
-
-def record_resolution(invoice_name, action, by, by_name, reason, received, excess=0, refunded=0, refund_note=""):
-    """Ghi lần xử lý (xác nhận / hoàn + hủy) vào sepay_payment_log. Các mục review TRƯỚC mục này hết pending.
-    excess = tiền khách đã chuyển vượt số cần thu (phải hoàn) phát sinh ở lần xử lý này -> tính vào "Chờ hoàn"."""
-    _append_log(invoice_name, {
-        "resolution": action, "by": by, "by_name": by_name, "at": _now_str(), "reason": reason, "received": flt(received),
-        "excess": flt(excess), "refunded": flt(refunded), "refund_note": refund_note or "",
-    })
-
-
-def record_adjustment(invoice_name, adj_type, method, amount, reason, note, by, by_name, pos_profile, opening, mode_of_payment=None):
-    """Ghi MỘT bản ghi thu bù / hoàn (làm tay ngoài hệ thống) — chỉ gọi từ pos_api.resolve_payment_review (đã kiểm quyền)."""
-    _append_log(invoice_name, {
-        "adj": ADJ_SCHEMA, "type": adj_type, "method": method, "mode_of_payment": mode_of_payment or "", "amount": flt(amount),
-        "reason": reason, "note": note or "", "by": by, "by_name": by_name, "at": _now_str(), "pos_profile": pos_profile,
-        "pos_opening_entry": opening or "",
-    })
-
-
-def confirm_payment(invoice_name, by, by_name, reason):
-    """Xác nhận đơn NHÁP đã nhận đủ / dư: submit với dòng thanh toán THẬT theo Mode of Payment của POS Profile
-    (chuyển khoản = tiền SePay + thu bù chuyển khoản; tiền mặt = thu bù tiền mặt) -> POS Closing Entry của ERPNext tự tính đúng.
-    Tổng dòng thanh toán = đúng số cần thu (rounded_total or grand_total); phần dư ghi "Chờ hoàn" (không vào doanh thu / phiếu đóng ca).
-    Không kiểm quyền (nơi gọi đã kiểm); kiểm: đơn nháp, còn tiền cần xử lý, đủ tiền, ca người tạo đơn còn mở, giá (trừ kind giá), tồn."""
-    from ...api.pos_api import _resolve_mode_of_payment, price_mismatch
-
-    invoice = frappe.get_doc("POS Invoice", invoice_name)
-    rv = payment_review_of(invoice.get("sepay_payment_log"), invoice.docstatus, invoice.name)
-    fmt = lambda v: frappe.format_value(flt(v), {"fieldtype": "Currency"})  # noqa: E731
-    if invoice.docstatus != 0 or not rv or not rv["pending"]:
-        frappe.throw(_("Đơn {0} không còn tiền chuyển khoản chờ xử lý.").format(invoice_name))
-    expected = flt(invoice.rounded_total or invoice.grand_total)
-    if flt(rv["received"]) + 0.01 < expected:
-        frappe.throw(_("Mới nhận {0} / cần {1}: thiếu {2}. Thu bù (\"Đã thu bù\") hoặc hoàn tiền + hủy.").format(
-            fmt(rv["received"]), fmt(expected), fmt(expected - flt(rv["received"]))))
-    if not _owner_shift_open(invoice):
-        frappe.throw(_("Ca của người tạo đơn ({0}) đã đóng: xác nhận lúc này đơn sẽ không vào phiếu đóng ca nào. Hoàn tiền + hủy, "
-            "hoặc để người tạo đơn mở ca rồi xác nhận.").format(invoice.owner))
-    if rv["kind"] != REVIEW_PRICE:
-        mismatch = price_mismatch(invoice)
-        if mismatch:
-            frappe.throw(_(mismatch))
-    from ..pos_invoice_hooks.stock_availability import submit_shortfall
-
-    missing = submit_shortfall(invoice)
-    if missing:
-        frappe.throw(_("Không đủ hàng để xác nhận đơn {0} (thiếu: {1}).").format(invoice_name, ", ".join(missing)))
-    profile = frappe.get_doc("POS Profile", invoice.pos_profile)
-    cash_amt = min(flt(rv["collected_cash"]), expected)
-    bank_amt = flt(expected - cash_amt, invoice.precision("grand_total"))
-    rows = []
-    if bank_amt > 0:
-        m = _resolve_mode_of_payment(profile, mode_type="Bank")
-        rows.append({"mode_of_payment": m["name"], "account": m["account"], "type": m["type"], "amount": bank_amt})
-    if cash_amt > 0:
-        m = _resolve_mode_of_payment(profile, mode_type="Cash")
-        rows.append({"mode_of_payment": m["name"], "account": m["account"], "type": m["type"], "amount": cash_amt})
-    invoice.set("payments", rows)
-    invoice.transaction_ref = (rv.get("transaction_id") or "")[:140]
-    invoice.flags.ignore_permissions = True
-    invoice.save()
-    invoice.submit()
-    excess = max(0.0, flt(flt(rv["received"]) - expected, 2))
-    record_resolution(invoice_name, RESOLVE_CONFIRM, by, by_name, reason, rv["received"], excess=excess)
-    return {"excess": excess, "received": rv["received"], "expected": expected}
 
 
 def _qr_expired(invoice):
@@ -744,13 +581,13 @@ def _record_ambiguous(names, payload, transaction_id, amount):
 
 
 def guard_payment_log(doc):
-    """Nhật ký thanh toán (sepay_payment_log: giao dịch SePay, thu bù, hoàn tiền) chỉ ghi qua API MYPOS (2026-12-10).
+    """Nhật ký thanh toán (sepay_payment_log: giao dịch SePay, tiền về cần xử lý) chỉ ghi qua webhook / API MYPOS (2026-12-10).
     Sửa tay trên Desk / REST (save) -> chặn. Đường hợp lệ: frappe.db.set_value (không qua save) hoặc cờ doc.flags.mypos_payment_log."""
     if doc.is_new() or doc.flags.get("mypos_payment_log") or not doc.meta.has_field("sepay_payment_log"):
         return
     before = doc.get_doc_before_save()
     if before is not None and (before.get("sepay_payment_log") or "") != (doc.get("sepay_payment_log") or ""):
-        frappe.throw(_("Nhật ký thanh toán chuyển khoản chỉ được ghi qua màn Đơn hàng của MYPOS (thu bù / hoàn tiền), không sửa tay."),
+        frappe.throw(_("Nhật ký thanh toán chuyển khoản chỉ do webhook SePay ghi, không sửa tay."),
             frappe.PermissionError)
 
 
@@ -760,7 +597,7 @@ def _record_review_payment(invoice, payload, transaction_id, amount, expected, k
     Đơn giữ Draft. Ghi giao dịch vào sepay_payment_log (khóa "review", số tiền nhận / cần), Comment, Error Log, Notification Log cho
     quản lý của POS Profile (không có ai -> mọi POS MANAGER), tăng phiên bản thay đổi (màn Đơn hàng tải lại). Trả success để SePay
     không gửi lại. Idempotent theo transaction_id (không có transaction_id -> mỗi lần gọi đều ghi).
-    Xác nhận thủ công / hoàn phần dư: quản lý làm tay (chưa có chức năng trong MYPOS).
+    Không có nút xử lý (2026-12-15): hoàn tiền / hủy đơn làm tay ngoài hệ thống.
     """
     from ..pos_invoice_hooks.change_feed import bump
     from ..pos_invoice_hooks.kitchen_status import notify_profile_managers

@@ -42,12 +42,11 @@ REASON_PAID_WRONG = "Nhập sai đơn đã thanh toán"
 MANUAL_REASONS = ("Khách đổi ý", "Đặt nhầm", "Khách không lấy", REASON_PAID_WRONG, REASON_OTHER)
 REASON_LEGACY = "Không ghi lý do (giao diện cũ)"
 REASON_QR_EXPIRED = "QR hết hạn không thanh toán"
-REASON_REFUND_TRANSFER = "Hoàn tiền chuyển khoản"  # quản lý hoàn tiền đơn có tiền CK cần xử lý (pos_api.resolve_payment_review)
 
 
 def clean_text(value, max_len=500):
 	"""M7 (2026-12-10): bỏ thẻ HTML / script, gộp khoảng trắng, cắt độ dài — cho lý do / ghi chú do người dùng nhập trước khi lưu
-	(lý do hủy, kết thúc đơn, trả hàng, xử lý tiền CK). Giao diện React tự escape; Desk / Comment không còn thẻ HTML."""
+	(lý do hủy, kết thúc đơn, trả hàng). Giao diện React tự escape; Desk / Comment không còn thẻ HTML."""
 	import re
 
 	from frappe.utils import strip_html
@@ -193,11 +192,11 @@ def closing_blockers(pos_profile):
 
 
 def closing_warnings(pos_profile):
-	"""Đơn Draft KHÔNG chặn đóng ca nhưng cần lưu ý (2026-12-10, docs/rules/sepay.md §3d): đơn QR đã quá hạn thanh toán nhưng
-	webhook còn nhận (QR_CLEANUP_GRACE_MINUTES, chưa bị job hủy) + đơn đã có tiền chuyển khoản về cần quản lý xử lý.
-	-> {"qr_waiting": [mã], "money_review": [mã]}."""
+	"""Đơn Draft cần lưu ý khi đóng ca — CẢNH BÁO, không chặn (2026-12-10; rút gọn 2026-12-15, docs/rules/sepay.md §3d):
+	đơn QR đã quá hạn thanh toán nhưng webhook còn nhận (chưa bị job hủy) + đơn nháp "Cần xử lý" (đã nhận chuyển khoản, không tự xác nhận).
+	-> {"qr_waiting": [mã], "money_review": [mã], "blocked_qr": [mã]}."""
 	if not pos_profile:
-		return {"qr_waiting": [], "money_review": []}
+		return {"qr_waiting": [], "money_review": [], "blocked_qr": []}
 	blocked = set(closing_blockers(pos_profile))
 	rows = frappe.get_all(
 		"POS Invoice",
@@ -206,42 +205,29 @@ def closing_warnings(pos_profile):
 		order_by="creation asc",
 		limit=1000,
 	)
-	from ..sepay.payment_adjust import outstanding
-
-	money = outstanding(pos_profile)
-	review = [n for n, *_r in money["pending"]]
+	review = [r.name for r in rows if REVIEW_LOG_MARKER in (r.sepay_payment_log or "")]
 	waiting = [r.name for r in rows if r.order_channel == CHANNEL_QR and r.name not in review]
-	# 2026-12-10: + "Chờ hoàn" / "Thanh toán trùng" (đơn đã thanh toán còn tiền dư phải hoàn tay) — chi tiết số tiền để hiện trong hộp cảnh báo.
-	return {"qr_waiting": waiting, "money_review": review, "money_review_detail": money["pending"], "refund_due": money["refund_due"],
-		"blocked_qr": [n for n in waiting if n in blocked]}
+	return {"qr_waiting": waiting, "money_review": review, "blocked_qr": [n for n in waiting if n in blocked]}
 
 
 def closing_warning_message(warn):
 	"""Hộp cảnh báo đóng ca: danh sách đơn ngay trong hộp (tối đa CLOSING_LIST_LIMIT mỗi nhóm). Chuỗi hiển thị trên Desk (msgprint)."""
 	from frappe.utils import escape_html
 
-	def fmt(v):
-		return frappe.format_value(v, {"fieldtype": "Currency"})
-
-	def block(title, lines, total):
-		more = total - len(lines)
-		items = "".join(f"<li>{escape_html(x)}</li>" for x in lines)
+	def block(title, names):
+		more = len(names) - CLOSING_LIST_LIMIT
+		items = "".join(f"<li>{escape_html(x)}</li>" for x in names[:CLOSING_LIST_LIMIT])
 		tail = _("<li>… và {0} đơn khác</li>").format(more) if more > 0 else ""
 		return f"<b>{escape_html(title)}</b><ul>{items}{tail}</ul>"
 
 	parts = []
 	waiting = [n for n in warn.get("qr_waiting") or [] if n not in (warn.get("blocked_qr") or [])]
 	if waiting:
-		parts.append(block(_("Đơn QR đang chờ chuyển khoản (đã quá hạn, chưa hủy) — tiền về sau khi đóng ca sẽ được giữ nháp, gắn cờ cho quản lý:"),
-			waiting[:CLOSING_LIST_LIMIT], len(waiting)))
-	detail = warn.get("money_review_detail") or [(n, _("Chờ xử lý"), 0, 0) for n in warn.get("money_review") or []]
-	if detail:
-		parts.append(block(_("Đơn nháp đã nhận chuyển khoản, chờ xử lý (thu bù / xác nhận / hoàn):"),
-			[f"{n} — {lb}: đã nhận {fmt(r)} / cần {fmt(e)}" for n, lb, r, e in detail[:CLOSING_LIST_LIMIT]], len(detail)))
-	due = warn.get("refund_due") or []
-	if due:
-		parts.append(block(_("Đơn còn tiền khách chuyển dư / trùng CHƯA HOÀN (Chờ hoàn / Thanh toán trùng) — hoàn tay rồi bấm \"Đã hoàn\":"),
-			[f"{n} — {lb}: còn hoàn {fmt(d)}" for n, lb, d in due[:CLOSING_LIST_LIMIT]], len(due)))
+		parts.append(block(_("Đơn QR đang chờ chuyển khoản (đã quá hạn, chưa hủy) — tiền về sau khi đóng ca sẽ được giữ nháp, gắn cờ \"Cần xử lý\":"),
+			waiting))
+	if warn.get("money_review"):
+		parts.append(block(_("Đơn nháp \"Cần xử lý\" (đã nhận chuyển khoản nhưng không tự xác nhận) — xử lý tay ngoài hệ thống:"),
+			warn["money_review"]))
 	return "".join(parts)
 
 

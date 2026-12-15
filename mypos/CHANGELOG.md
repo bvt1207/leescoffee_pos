@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### Removed
+- **Rút gọn chuyển khoản dư / thiếu (2026-12-15)** — QR thanh toán là QR động (số tiền cố định khi quét), dư / thiếu hiếm xảy ra. Gỡ: nút "Đã thu bù",
+  "Xác nhận", "Hoàn tiền + hủy", "Đã hoàn" và API `pos_api.resolve_payment_review`; trạng thái "Chờ hoàn", hình thức hoàn, nhật ký thu bù / hoàn trên đơn;
+  tự xác nhận khi khách chuyển bù đủ; hoàn tiền mặt / tiền mặt cần đếm ở form POS Closing Entry, cảnh báo đóng ca và POS Shift Report (3 cột
+  Cash Refunds / Cash to Count / Overpaid Awaiting Refund), API `pos_api.get_shift_payment_adjustments`, `sepay/payment_adjust.py`;
+  selfcheck `payment_adjust_check` (thay bằng `payment_guard_check`).
+- Giữ lớp bảo vệ: khớp tiền thì tự xác nhận; lệch → giữ nháp, ghi số thực nhận, cờ "Cần xử lý" ở màn Đơn hàng (không nút, xử lý tay ngoài hệ thống);
+  webhook trùng chỉ ghi một lần; /order không hiện lại QR; khóa Thu tiền mặt ở server; đơn "Cần xử lý" hủy được khi xác nhận (`force`); đóng ca cảnh báo
+  (`docs/rules/sepay.md` §3d). Dữ liệu cũ trong `sepay_payment_log` giữ nguyên (mục `"adj"` cũ bị bỏ qua). Cần restart + `npm run build` +
+  `bench build --app mypos`.
+
 ### Changed
 - Đóng ca song song nhiều chi nhánh gặp lỗi khóa `tabSeries` (MariaDB 1020): form POS Closing Entry báo "Hệ thống đang bận, vui lòng bấm đóng ca lại.";
   luồng đóng ca không đổi, ghi là rủi ro đã biết (`docs/rules/roles.md` §8 A5a). Cần `bench build --app mypos` + clear-cache.

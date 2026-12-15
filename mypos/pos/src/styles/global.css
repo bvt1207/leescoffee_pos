@@ -3434,7 +3434,7 @@ button.pos-cart-line__main:hover {
 	color: var(--pos-text-muted);
 }
 
-/* Tiền chuyển khoản về cần xử lý (lệch số tiền / về sau đóng ca, 2026-12-10) */
+/* Tiền chuyển khoản về cần xử lý (cờ "Cần xử lý", chỉ xem — 2026-12-10, rút gọn 2026-12-15) */
 .pos-order-detail__review {
 	margin: 8px 0;
 	padding: 8px 12px;
@@ -3452,22 +3452,3 @@ button.pos-cart-line__main:hover {
 	color: var(--pos-text);
 }
 
-.pos-order-detail__review-actions {
-	display: flex;
-	gap: 8px;
-	margin-top: 8px;
-	flex-wrap: wrap;
-}
-
-.pos-confirm .pos-field {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	font-size: 13px;
-}
-
-.pos-order-detail__review-log {
-	margin: 6px 0 0;
-	padding-left: 18px;
-	font-size: 13px;
-}

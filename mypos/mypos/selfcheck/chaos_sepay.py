@@ -167,11 +167,10 @@ def check_chaos_sepay():
 			str(review(short)))
 		r, e = c.webhook(pl(code_s, 1000, "ZZTEST-SHORT-2"), secret=sa)
 		rv = review(short)
-		# 2026-12-10 (chủ dự án): khách chuyển BÙ qua SePay làm tổng ĐỦ -> tự xác nhận; dòng thanh toán chuyển khoản = đúng số cần thu.
-		c.ok("C14a5 khách chuyển bù 1.000 qua SePay (giao dịch thứ 2) -> tổng đủ -> TỰ XÁC NHẬN, 1 dòng chuyển khoản = tổng đơn",
-			inv(short).docstatus == 1 and not rv["pending"] and rv["refund_due"] == 0
-			and [(x.mode_of_payment, flt(x.amount)) for x in pay_rows(short)] == [(A["mop_bank"], amt_s)], f"{rv} {r or err_text(e)}")
-		c.finish_kitchen(short)
+		# 2026-12-15: bỏ tự xác nhận khi chuyển bù đủ — lệch tiền một lần là "Cần xử lý" tới khi nhân viên xử lý tay.
+		c.ok("C14a5 khách chuyển bù 1.000 qua SePay (giao dịch thứ 2) -> KHÔNG tự xác nhận, vẫn Cần xử lý, cộng dồn số nhận",
+			inv(short).docstatus == 0 and rv["pending"] and rv["received"] == amt_s and rv["count"] == 2, f"{rv} {r or err_text(e)}")
+		c.as_user("CA", P.cancel_draft_order, short, 1, "Khác", "ZZTEST dọn C14a5 (đã hoàn tay)")
 		short, code_s, amt_s = c.qr_draft("CA", "A")  # đơn thiếu mới cho các bước sau
 		c.webhook(pl(code_s, amt_s - 1000, "ZZTEST-SHORT-3"), secret=sa)
 		over, code_o, amt_o = c.qr_draft("CA", "A")
@@ -196,55 +195,18 @@ def check_chaos_sepay():
 			_r, e = c.webhook(pl(code, money), secret=sa)
 			c.ok(f"C14a11 số tiền {label} -> lỗi, không thanh toán, không ghi nhận", inv(name).docstatus == 0 and e is not None and not review(name),
 				err_text(e))
-		# Q3c: đơn có tiền CK chờ xử lý -> chặn Thu tiền mặt / Hủy nháp ở SERVER (mọi role).
+		# Q3c: đơn có tiền CK "Cần xử lý" -> chặn Thu tiền mặt ở SERVER (mọi role). 2026-12-15: Hủy được khi xác nhận (force) sau khi hoàn tay.
 		_r, e = c.pay_cash("CA", over)
-		c.ok("C14b1 Thu tiền mặt đơn đã nhận CK (chờ xử lý) -> chặn ở server", e is not None and "chờ xử lý" in str(e) and inv(over).docstatus == 0,
+		c.ok("C14b1 Thu tiền mặt đơn đã nhận CK (Cần xử lý) -> chặn ở server", e is not None and "Cần xử lý" in str(e) and inv(over).docstatus == 0,
 			err_text(e))
-		_r, e = c.as_user("MA", P.cancel_draft_order, over, 1, "Khác", "thử hủy")
-		c.ok("C14b2 Hủy nháp đơn đã nhận CK -> chặn (phải dùng Hoàn tiền)", e is not None and inv(over).docstatus == 0, err_text(e))
-		# 2026-12-10: thu ngân CHỦ CA và quản lý chi nhánh đều xử lý được; thu ngân KHÔNG phải chủ ca / pha chế bị chặn; lý do bắt buộc.
-		_r, e = c.as_user("CA2", P.resolve_payment_review, over, "confirm", "thu ngân không phải chủ ca")
-		c.ok("C14b3 POS CASHIER không phải chủ ca -> PermissionError", isinstance(e, frappe.PermissionError), err_text(e))
-		_r, e = c.as_user("MB", P.resolve_payment_review, over, "confirm", "quản lý chi nhánh B")
-		c.ok("C14b4 POS MANAGER chi nhánh KHÁC -> chặn", e is not None and inv(over).docstatus == 0, err_text(e))
-		_r, e = c.as_user("MA", P.resolve_payment_review, over, "confirm", "")
-		c.ok("C14b5 thiếu lý do -> chặn", e is not None and "lý do" in str(e), err_text(e))
+		_r, e = c.as_user("CA", P.cancel_draft_order, over, 0, "Khác", "thử hủy")
+		c.ok("C14b2 Hủy nháp đơn đã nhận CK khi CHƯA xác nhận (force=0) -> chặn", e is not None and inv(over).docstatus == 0, err_text(e))
+		c.ok("C14b3 không còn API xử lý riêng (resolve_payment_review) — xử lý tay ngoài hệ thống", not hasattr(P, "resolve_payment_review"))
 		short2, code_s2, amt_s2 = c.qr_draft("CA", "A")
 		c.webhook(pl(code_s2, amt_s2 - 2000, "ZZTEST-SHORT2-1"), secret=sa)
-		_r, e = c.as_user("MA", P.resolve_payment_review, short2, "confirm", "khách nói đã chuyển đủ")
-		c.ok("C14b6 xác nhận đơn chuyển THIẾU -> chặn (thu bù / hoàn tiền)", e is not None and inv(short2).docstatus == 0, err_text(e))
-		res, e = c.as_user("MA", P.resolve_payment_review, short2, "refund", "khách hủy, hoàn tiền", amount=amt_s2 - 2000, method="bank",
-			note="CK hoàn về TK khách 0123")
-		rv2 = review(short2)
-		adj = (rv2 or {}).get("adjustments") or []
-		c.ok("C14b7 Hoàn tiền + hủy đơn thiếu: đơn Hủy, bản ghi hoàn (hình thức, số, người, giờ, lý do, ghi chú), không còn chờ hoàn",
-			e is None and inv(short2).docstatus == 2 and rv2 and not rv2["pending"] and rv2["refund_due"] == 0 and len(adj) == 1
-			and adj[0]["type"] == "refund" and adj[0]["method"] == "bank" and adj[0]["amount"] == amt_s2 - 2000 and adj[0]["by"] == c.uid("MA")
-			and adj[0]["reason"] and "0123" in adj[0]["note"] and adj[0]["at"], f"{rv2} {err_text(e)}")
-		_r, e = c.as_user("CA", P.resolve_payment_review, short, "collect", "khách đưa thêm tiền mặt", amount=2000, method="cash")
-		c.ok("C14b8a thu bù VƯỢT phần thiếu -> chặn", e is not None and inv(short).docstatus == 0, err_text(e))
-		res, e = c.as_user("CA", P.resolve_payment_review, short, "collect", "khách đưa thêm tiền mặt", amount=1000, method="cash")
-		rv = review(short)
-		rows = sorted((x.mode_of_payment, flt(x.amount)) for x in pay_rows(short))
-		c.ok("C14b8 THU NGÂN chủ ca 'Đã thu bù' 1.000 tiền mặt -> đủ -> tự xác nhận; dòng thanh toán: chuyển khoản + tiền mặt",
-			e is None and inv(short).docstatus == 1 and rows == sorted([(A["mop_bank"], amt_s - 1000), (A["mop_cash"], 1000.0)])
-			and rv["resolution"]["resolution"] == "confirm" and not rv["pending"] and rv["refund_due"] == 0, f"{rows} {rv} {err_text(e)}")
-		res, e = c.as_user("MA", P.resolve_payment_review, over, "confirm", "khách chuyển dư")
-		rv = review(over)
-		c.ok("C14b9 Xác nhận đơn chuyển DƯ: Paid đúng tổng đơn, phần dư 5.000 -> 'Chờ hoàn'",
-			e is None and inv(over).docstatus == 1 and flt(sum(x.amount for x in pay_rows(over))) == amt_o and rv["refund_due"] == 5000
-			and rv["status"] == "refund_due" and rv["label"] == "Chờ hoàn", f"{rv} {err_text(e)}")
-		det, e = c.as_user("CA", P.get_order_detail, over)
-		c.ok("C14b10 chi tiết đơn (thu ngân chủ ca) thấy Chờ hoàn + nút Đã hoàn", det and det["payment_review"]["refund_due"] == 5000
-			and det["payment_review"]["can_refund"], str((det or {}).get("payment_review")))
-		_r, e = c.as_user("CA", P.resolve_payment_review, over, "refund", "hoàn dư", amount=6000, method="cash")
-		c.ok("C14b11 Đã hoàn vượt số chờ hoàn -> chặn", e is not None and review(over)["refund_due"] == 5000, err_text(e))
-		_r, e = c.as_user("CA", P.resolve_payment_review, over, "refund", "hoàn dư tại quầy", amount=5000, method="cash", note="đưa tiền mặt")
-		rv = review(over)
-		c.ok("C14b12 Đã hoàn 5.000 tiền mặt: hết Chờ hoàn, bản ghi gắn ca đang mở", e is None and rv["refund_due"] == 0 and rv["refunded_cash"] == 5000
-			and rv["adjustments"][-1]["pos_opening_entry"] == shift_a, f"{rv} {err_text(e)}")
-		for n_ in (short, over):
-			c.finish_kitchen(n_)
+		for n_ in (short, over, short2):
+			_r, e = c.as_user("CA", P.cancel_draft_order, n_, 1, "Khác", "đã hoàn tiền cho khách ngoài hệ thống")
+			c.ok(f"C14b4 Hủy có xác nhận đơn Cần xử lý {n_} (thu ngân người tạo) -> Cancelled", e is None and inv(n_).docstatus == 2, err_text(e))
 		_r, e = c.webhook(pl("  " + code.lower() + "  ", amt), secret=sa)
 		c.ok("C14b chữ thường + khoảng trắng -> vẫn khớp, Paid", inv(name).docstatus == 1, err_text(e))
 		name, code, amt = c.qr_draft("CA", "A")
@@ -257,7 +219,7 @@ def check_chaos_sepay():
 		c.ok("C14d2 nhiều mã -> gắn cờ 'nhiều mã' cho quản lý trên cả 2 đơn", (review(name) or {}).get("kind") == "ambiguous"
 			and (review(name2) or {}).get("kind") == "ambiguous", f"{review(name)} / {review(name2)}")
 		for n_ in (name, name2):
-			c.as_user("MA", P.resolve_payment_review, n_, "refund", "ZZTEST dọn C14d", method="bank")
+			c.as_user("MA", P.cancel_draft_order, n_, 1, "Khác", "ZZTEST dọn C14d")
 		name, code, amt = c.qr_draft("CA", "A")
 		name2, code2, amt2 = c.qr_draft("CA", "A")
 		noisy = f"MBVCB.9988776.{code}.CT tu 0123456 toi ZZ"
@@ -280,9 +242,9 @@ def check_chaos_sepay():
 		rv = review(pm)
 		c.ok("C14x1 Item Price đổi sau khi sinh QR, tiền về đúng số cũ -> không tự xác nhận, 'Giá đơn lệch bảng giá'",
 			inv(pm).docstatus == 0 and rv and rv["kind"] == "price_mismatch", f"{rv} {err_text(e)}")
-		_r, e = c.as_user("MA", P.resolve_payment_review, pm, "confirm", "giữ giá lúc khách đặt")
-		c.ok("C14x2 quản lý xác nhận đơn lệch giá (chấp nhận giá lúc đặt) -> Paid", e is None and inv(pm).docstatus == 1, err_text(e))
-		c.finish_kitchen(pm)
+		_r, e = c.pay_cash("CA", pm)
+		c.ok("C14x2 đơn lệch giá đã nhận CK: Thu tiền mặt bị khóa; xử lý tay rồi hủy có xác nhận", e is not None and inv(pm).docstatus == 0, err_text(e))
+		c.as_user("MA", P.cancel_draft_order, pm, 1, "Khác", "ZZTEST dọn C14x")
 
 		print("== C15. Chéo chi nhánh ==")
 		nb, codeb, amtb = c.qr_draft("CB", "B")
@@ -321,14 +283,10 @@ def check_chaos_sepay():
 		c.ok("C16c đã thu tiền mặt rồi tiền CK về -> needs_review, không ghi đè thanh toán tiền mặt",
 			(r or {}).get("needs_review") and [p.mode_of_payment for p in pay_rows(name)] == [A["mop_cash"]], f"{r or err_text(e)} / {pay_rows(name)}")
 		rv = review(name)
-		c.ok("C16c2 Q6b: ghi 'Thanh toán trùng' lên đơn + Comment + báo quản lý, toàn bộ tiền trùng -> Chờ hoàn", rv and rv["kind"] == "duplicate"
-			and rv["refund_due"] == amt and notified(name) >= 1 and any("Thanh toán trùng" in x for x in comments(name)), f"{rv}, notify={notified(name)}")
-		_r, e = c.as_user("MA", P.resolve_payment_review, name, "confirm", "thử xác nhận")
-		c.ok("C16c3 đơn đã thanh toán: không 'xác nhận' lại được", e is not None, err_text(e))
-		_r, e = c.as_user("MA", P.resolve_payment_review, name, "refund", "khách chuyển trùng, đã hoàn", amount=amt, method="bank", note="hoàn CK")
-		rv = review(name)
-		c.ok("C16c4 quản lý ghi 'Đã hoàn' tiền trùng: đơn vẫn đã thanh toán (tiền mặt), hết Chờ hoàn", e is None and inv(name).docstatus == 1
-			and rv["refunded_bank"] == amt and rv["refund_due"] == 0, f"{rv} {err_text(e)}")
+		c.ok("C16c2 Q6b: ghi 'Thanh toán trùng' lên đơn (cờ Cần xử lý) + Comment + báo quản lý", rv and rv["kind"] == "duplicate"
+			and rv["pending"] and rv["received"] == amt and notified(name) >= 1 and any("Thanh toán trùng" in x for x in comments(name)), f"{rv}, notify={notified(name)}")
+		c.ok("C16c3 đơn vẫn đã thanh toán bằng tiền mặt (không đổi thanh toán)", inv(name).docstatus == 1
+			and [p.mode_of_payment for p in pay_rows(name)] == [A["mop_cash"]])
 		pc = frappe.db.get_value("POS Invoice", name, ["payment_code", "payment_status"], as_dict=True)
 		c.note("C16c2", f"câu 6: thu tiền mặt sau khi đã sinh QR -> payment_code còn trên đơn: {bool(pc.payment_code)}, "
 			f"payment_status={pc.payment_status}")
@@ -352,9 +310,8 @@ def check_chaos_sepay():
 		rv = review(o6["invoice_name"])
 		c.ok("C16e Q6a: tiền về sau khi đơn QR quá hạn (khách thấy 'Hết hạn') -> giữ nháp, 'Tiền về sau hết hạn', báo quản lý",
 			row.docstatus == 0 and rv and rv["kind"] == "qr_expired" and (r or {}).get("needs_review"), f"{row} {rv} {err_text(e)}")
-		_r, e = c.as_user("MA", P.resolve_payment_review, o6["invoice_name"], "confirm", "khách vẫn muốn lấy món")
-		c.ok("C16e2 quản lý xác nhận đơn QR hết hạn -> Paid", e is None and inv(o6["invoice_name"]).docstatus == 1, err_text(e))
-		c.finish_kitchen(o6["invoice_name"])
+		_r, e = c.as_user("MA", P.cancel_draft_order, o6["invoice_name"], 1, "Khác", "hết hạn, đã hoàn tiền ngoài hệ thống")
+		c.ok("C16e2 quản lý hủy có xác nhận đơn QR hết hạn (Cần xử lý) -> Cancelled", e is None and inv(o6["invoice_name"]).docstatus == 2, err_text(e))
 		o7, e = c.guest(Q6.create_order, tok6, frappe.as_json([{"item_code": A["item"], "qty": 1, "options": []}]), "Take Away")
 		q7, e = c.guest(Q6.create_payment_qr, tok6, o7["invoice_name"])
 		OC6.cancel_draft(o7["invoice_name"], OC6.REASON_QR_EXPIRED, OC6.SOURCE_AUTO_QR)  # như job sau 15 + 5 phút
@@ -461,13 +418,8 @@ def check_chaos_sepay():
 			c.ok("C18d đóng ca CA2 vẫn được (cảnh báo, không chặn); đơn không thành Paid mồ côi", ce2 is not None and row.docstatus == 0,
 				f"đơn {name}: {row}, đóng ca CA2: {ce2 or err_text(e2)}")
 		c.ok("C18e job tự hủy không hủy đơn có tiền về sau đóng ca", name not in set(OC._stale_drafts(True, 0)))
-		_r, e = c.as_user("MA", P.resolve_payment_review, name, "confirm", "thử xác nhận")
-		c.ok("C18f xác nhận đơn tiền về sau đóng ca khi ca người tạo đã đóng -> chặn (đơn sẽ mồ côi)", e is not None and inv(name).docstatus == 0,
-			err_text(e))
-		_r, e = c.as_user("MA", P.resolve_payment_review, name, "refund", "ca đã đóng, hoàn tiền cho khách", method="bank", note="hoàn CK")
-		rv = review(name)
-		c.ok("C18g hoàn tiền + hủy: đơn Hủy, số hoàn mặc định = tổng đã nhận (2 giao dịch), hết Chờ hoàn", e is None and inv(name).docstatus == 2
-			and rv["refunded_bank"] == 2 * amt and rv["refund_due"] == 0, f"{rv} {err_text(e)}")
+		_r, e = c.as_user("MA", P.cancel_draft_order, name, 1, "Khác", "ca đã đóng, đã hoàn tiền cho khách ngoài hệ thống")
+		c.ok("C18g quản lý hủy có xác nhận đơn tiền về sau đóng ca -> Cancelled", e is None and inv(name).docstatus == 2, err_text(e))
 		c.integrity("C", ["A", "B"], allow_drafts=[name])
 
 	except Exception as ex:  # noqa: BLE001

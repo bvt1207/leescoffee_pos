@@ -73,13 +73,20 @@ Nguyên tắc không được vi phạm:
 - 2026-12-10 (vẫn 0.5.0): **đợt sửa sau test "phá"** (`mypos/selfcheck/chaos_*.py`, chạy riêng; `docs/testing.md` §1b): webhook SePay kiểm chữ ký với secret
   các Branch TRƯỚC khi tra đơn, khớp mã theo `code` rồi tìm `POS-...` trong nội dung; tiền về không tự xác nhận (sau đóng ca / sau hết hạn QR / lệch số tiền /
   giá lệch / thanh toán trùng / nhiều mã) → giữ nháp, ghi lên đơn, báo quản lý, khóa Thu tiền mặt / Hủy ở server; quản lý chi nhánh "Xác nhận" / "Hoàn tiền"
-  ở màn Đơn hàng (`pos_api.resolve_payment_review`, `docs/rules/sepay.md` §3d–§3e); giá phía server (Price List của profile, món thuộc menu, so giá lúc thu
+  ở màn Đơn hàng (`pos_api.resolve_payment_review` — đã gỡ 2026-12-15, `docs/rules/sepay.md` §3d); giá phía server (Price List của profile, món thuộc menu, so giá lúc thu
   tiền); thẻ bàn tên nội bộ `<chi nhánh>-<số>` (cần migrate); mở ca thứ hai báo tiếng Việt; thử lại có giãn cách khi xung đột khóa; bỏ thẻ HTML trong lý do;
   chặn số lượng nan / inf; thu ngân / quản lý chỉ xem cấu hình, thẻ bàn chi nhánh mình. Không làm đợt này (rủi ro đã biết, `docs/rules/roles.md` §8): M1 cổng
   role API, M2 đơn trùng /order, H2 tạo POS Invoice qua REST. Đóng ca song song nhiều chi nhánh lỗi khóa `tabSeries`: rủi ro đã biết, chấp nhận (form đóng ca báo tiếng Việt "Hệ thống đang bận, vui lòng bấm đóng ca lại."; `docs/rules/roles.md` §8 A5a).
   Cùng ngày: đổi điểm = dòng "Đổi điểm" âm (TK chi phí Loyalty Program, VAT trước khi trừ điểm; `docs/rules/options.md` §10b); chuyển khoản thiếu / dư:
   thu bù / hoàn tiền LÀM TAY rồi ghi nhận (thu ngân chủ ca + quản lý), thu bù thành dòng thanh toán thật, "Chờ hoàn", màn đóng ca + POS Shift Report
-  hiện hoàn tiền mặt / tiền mặt cần đếm / dư chờ hoàn (`docs/rules/sepay.md` §3e–§3f); `payment_adjust_check` → 40 test.
+  hiện hoàn tiền mặt / tiền mặt cần đếm / dư chờ hoàn; `payment_adjust_check` → 40 test. **Đã gỡ 2026-12-15** (dòng dưới).
+- 2026-12-15 (vẫn 0.5.0): **rút gọn chuyển khoản dư / thiếu** — QR thanh toán là QR động (số tiền cố định khi quét) nên dư / thiếu hiếm xảy ra. Đã gỡ:
+  "Đã thu bù", "Xác nhận", "Hoàn tiền + hủy", "Đã hoàn" (`pos_api.resolve_payment_review`), "Chờ hoàn", nhật ký thu bù / hoàn, tự xác nhận khi chuyển bù đủ,
+  phần hoàn tiền mặt / tiền cần đếm ở màn đóng ca + POS Shift Report (`get_shift_payment_adjustments`, `sepay/payment_adjust.py`). Giữ: khớp tiền thì tự
+  xác nhận; lệch / bất thường → giữ nháp, ghi số thực nhận, cờ "Cần xử lý" (không nút, xử lý tay ngoài hệ thống); chống ghi trùng theo `transaction_id`;
+  /order không hiện lại QR; khóa Thu tiền mặt ở server; Hủy cần xác nhận; đóng ca cảnh báo (`docs/rules/sepay.md` §3d). `payment_adjust_check` →
+  `payment_guard_check` (vẫn 40 test). Nâng cấp: restart + `npm run build` + `bench build --app mypos`; bench cũ xóa tay `mypos/mypos/doctype/sepay/payment_adjust.py`,
+  `mypos/selfcheck/payment_adjust_check.py`.
 - Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5) — rủi ro đã biết:
   CASHIER phải giữ Create / Submit Sales Invoice và POS Invoice vì ERPNext gộp đơn khi đóng ca + dựng chứng từ trả dưới chính user thu ngân (đã kiểm
   2026-12-07, `docs/rules/roles.md` §2f); muốn thu hẹp cần API đóng ca / trả hàng chạy quyền cao; hoàn chuyển khoản làm tay (Mode of Payment Bank âm) chưa làm; MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);
