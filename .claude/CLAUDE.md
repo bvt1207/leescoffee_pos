@@ -328,6 +328,12 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       xử lý tay ngoài hệ thống); webhook trùng ghi một lần; /order không hiện lại QR; khóa Thu tiền mặt; Hủy cần xác nhận (force); đóng ca cảnh báo.
       Selfcheck `payment_guard_check` (thay `payment_adjust_check`, vẫn 40 test). **Đã test Pass** (2026-12-15, check_everything 40/40 + chaos_sepay 72/72,
       Van báo Pass; `e73ac5a`). Rule: `mypos/docs/rules/sepay.md` §3d. Tồn đọng: sheet "Script kiểm thử" + `tools/uat/make_uat_sheet.py` còn bước thu bù / hoàn.
+- [x] mypos (vẫn 0.5.0) — đóng QR đồng bộ màn khách + /order lưu ảnh QR (2026-12-15): `pos_api.close_qr` ("Đang chờ" → "Đã đóng", cần migrate; màn khách tắt QR
+      ngay, thu tiền mặt → "Thanh toán thành công" → màn chờ, hủy → màn chờ, hủy "Đã đóng" vẫn xác nhận); tiền về sau đóng: nháp đủ tiền tự xác nhận, đã thu
+      tiền mặt → "Thanh toán trùng" + Notification Log + toast thu ngân (`get_payment_alerts`); `/order` nút "Lưu ảnh QR" qua `download_payment_qr` (server ghép
+      URL theo đơn, chỉ đơn của phiên), chép nội dung chuyển khoản (không hiện số tài khoản). Selfcheck `customer_display_qr_check`, `order_qr_download_check`
+      (42 test). **Đã test Pass** (2026-12-15, 42/42 + chaos_sepay 72/72, Van báo Pass TC1–TC5; `17fc72c`). Rule: `mypos/docs/rules/customer_display.md` §2,
+      `order-qr.md` §8. Pending: pha nhầm / khách không nhận; tồn kho topping (giữ là phụ thu) — `mypos/docs/rules/roles.md` §8, `options.md` §9c.
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
