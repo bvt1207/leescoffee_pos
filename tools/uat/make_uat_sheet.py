@@ -132,6 +132,10 @@ tc(CA, CA_NH, "/pos", "Đơn 4 (KM + topping + giảm hóa đơn): Mang đi. Tr�
    "Số giảm hóa đơn theo quy tắc options.md §10; lệch thì ghi số thực tế + chụp màn hình")
 tc(CA, CA_NH, "/pos > Tạo đơn > Đơn hàng > QR", "Tạo đơn 4, bấm 'QR'", "Đơn 4",
    "Hiện VietQR 181.000; thẻ 'Chờ QR'; màn khách hiện mã VietQR; nút Thu tiền mặt vẫn có")
+tc(CA, CA_NH, "Đơn hàng > khung QR đơn 4", "Bấm × đóng mã QR (khách đổi ý muốn trả tiền mặt)", "Đơn 4",
+   "Màn khách (/pos/customer) tắt QR ngay, vẫn hiện đơn + số tiền; thẻ đơn đổi 'Chờ QR' -> 'QR đã đóng'")
+tc(CA, CA_NH, "Đơn hàng > đơn 4 > QR", "Bấm 'QR' lần nữa (khách lại muốn chuyển khoản)", "Đơn 4",
+   "Hiện lại đúng mã QR cũ (cùng nội dung chuyển khoản); màn khách hiện lại QR; thẻ 'Chờ QR'")
 tc(ADMIN, "WSL Ubuntu", "Terminal", "Chạy lệnh giả lập SePay chuyển ĐỦ cho đơn 4", SIM,
    "HTTP 200, 'Xác nhận thanh toán SePay thành công'; đơn 4 Đã thanh toán (≤ 5 giây trên màn Đơn hàng); màn khách 'Thanh toán thành công'")
 tc(CA, CA_NH, "/pos", "Đơn 5 (đổi điểm): khách SĐT 0901000001 (Nguyễn Minh Anh, 100 điểm). Bạc xỉu M + Cà phê đen M; nhập đổi 20 điểm > Tạo đơn > Thu tiền mặt",
@@ -164,11 +168,14 @@ tc(CA, CA_NH, "/pos", "Đơn 10: Mang đi, Cà phê sữa S > Tạo đơn > Thu 
 tc(MA, MA_NH, "/pos/orders > đơn 10 > Hủy đơn đã thanh toán", "Lý do 'Khách hủy' > Xác nhận", "Đơn 10",
    "Đơn chuyển Đã hủy; rời màn Pha chế + TV; (nếu đơn đã 'Đã làm' thì không hủy được)")
 
-sec("6. ĐẶT MÓN QR CỦA KHÁCH + THANH TOÁN CHUYỂN KHOẢN (thiếu / dư / trùng)")
+sec("6. ĐẶT MÓN QR CỦA KHÁCH + THANH TOÁN CHUYỂN KHOẢN (lưu ảnh QR; lệch / trùng chỉ gắn cờ \"Cần xử lý\"; đóng QR)")
 tc(GUEST, "SĐT mới 0912000001", QR_NH, "Mở link, đăng nhập SĐT + tên 'Khách QR 1'", "—",
    "Logo + tên 'LC Nguyễn Huệ', banner (nếu có); vào menu", "Mở bằng localhost để cùng máy test")
 tc(GUEST, "Khách QR 1", "/order > menu > giỏ", "Mang đi: Trà chanh M + Trà sữa truyền thống M chọn Topping Trân châu > Đặt món",
    "25.000 + 30.000 + 10.000", "Giỏ tổng 65.000; màn thanh toán: VietQR 65.000 + đếm ngược 15 phút")
+tc(GUEST, "Khách QR 1", "/order > màn thanh toán", "Bấm 'Lưu ảnh QR'; bấm 'Chép' ở Nội dung chuyển khoản", "—",
+   "Điện thoại: bảng chia sẻ -> Lưu hình ảnh (máy tính: tải file <mã đơn>.png); chép được nội dung; có ghi chú mã QR hết hạn sau khoảng 15 phút; "
+   "KHÔNG hiện số tài khoản", "Máy không lưu được: nhấn giữ ảnh QR -> Lưu ảnh")
 tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển ĐỦ cho đơn QR (số đơn xem ở màn Đơn hàng, chip QR)", SIM,
    "Điện thoại: đã thanh toán > 'Đơn của tôi' Đang chuẩn bị; Đơn hàng / Pha chế có chip 'QR'")
 tc(KI, KI_NH, "/pos/kitchen", "Xem đơn QR ở tab Chưa làm", "Đơn QR", "Thẻ đơn có chip 'QR', món + tùy chọn (topping Trân châu)")
@@ -177,28 +184,23 @@ tc(CA, CA_NH, "Pha chế > tab Đã làm", "Đơn QR: 'Đã hoàn thành'", "Đ�
 tc(GUEST, "SĐT 0901000002 (Trần Hoàng Nam)", QR_NH, "Thoát, đăng nhập lại bằng 0901000002", "Khách thành viên 50 điểm",
    "Hiện điểm + hạng của khách; KHÔNG có ô đổi điểm (kênh QR chưa có OTP)")
 tc(GUEST, "Khách QR 1", "/order", "Đặt đơn QR mới: Cà phê sữa M", "30.000", "VietQR 30.000")
-tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển THIẾU 10.000", SIM + " --delta -10000",
-   "Điện thoại: 'Đang kiểm tra thanh toán', ẩn mã QR, nhắc không chuyển thêm + gọi nhân viên; Đơn hàng: 'Chuyển thiếu — đã nhận 20.000 / cần 30.000'")
-tc(CA, CA_NH, "Đơn hàng > đơn QR thiếu", "Thử 'Thu tiền mặt' và 'Hủy'", "—", "Hai nút bị khóa (đơn đang chờ xử lý tiền chuyển khoản)")
-tc(CA, CA_NH, "Đơn hàng > đơn QR thiếu > Đã thu bù", "Hình thức Tiền mặt, 10.000, lý do 'Khách trả thêm tại quầy' > Xác nhận", "Thu tay ngoài hệ thống 10.000",
-   "Đơn Đã thanh toán; chi tiết thanh toán 2 dòng: chuyển khoản 20.000 + tiền mặt 10.000; nhật ký ghi người / giờ / số / lý do")
-tc(CA, CA_NH, "/pos > Tạo đơn > QR", "Đơn tại quầy: Bạc xỉu S > Tạo đơn > bấm QR", "25.000", "VietQR 25.000")
-tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển THIẾU 5.000 rồi chuyển BÙ 5.000 (2 lệnh)", SIM + " --delta -5000; rồi --amount 5000",
-   "Lệnh 1: đơn chờ xử lý (thiếu 5.000). Lệnh 2: 'Đã nhận đủ tiền (chuyển bù)' → đơn tự xác nhận, không cần thao tác")
+tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển THIẾU 10.000 (hiếm vì QR động, thử lớp bảo vệ)", SIM + " --delta -10000",
+   "Điện thoại: 'Đang kiểm tra thanh toán', ẩn mã QR, không lưu / sinh lại QR được; Đơn hàng: nhãn 'Cần xử lý', chi tiết 'Chuyển thiếu: đã nhận 20.000 / cần 30.000'")
+tc(CA, CA_NH, "Đơn hàng > đơn QR thiếu", "Thử 'Thu tiền mặt'", "—", "Nút Thu tiền mặt bị khóa (server cũng chặn); KHÔNG có nút thu bù / xác nhận / hoàn",
+   "Xử lý tay ngoài hệ thống (gọi khách, hoàn tiền nếu cần)")
+tc(CA, CA_NH, "Đơn hàng > đơn QR thiếu > Hủy đơn", "Lý do 'Khác' + ghi chú 'đã hoàn tiền tay' > tick xác nhận > Hủy", "—",
+   "Có cảnh báo 'chỉ hủy sau khi đã hoàn tiền cho khách ngoài hệ thống'; đơn chuyển Đã hủy")
 tc(CA, CA_NH, "/pos > Tạo đơn > QR", "Đơn tại quầy: Cà phê đen M > Tạo đơn > QR", "25.000", "VietQR 25.000")
-tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển DƯ 5.000", SIM + " --delta 5000", "Đơn hàng: 'Chuyển dư' — đã nhận 30.000 / cần 25.000")
-tc(CA, CA_NH, "Đơn hàng > đơn chuyển dư > Xác nhận", "Lý do 'Khách chuyển dư' > Xác nhận", "—", "Đơn Đã thanh toán 25.000; nhãn 'Chờ hoàn' 5.000")
-tc(MA, MA_NH, "/pos/orders > đơn Chờ hoàn > Đã hoàn", "Hình thức Tiền mặt, 5.000, lý do 'Trả lại tiền dư' > Xác nhận", "Hoàn tay tại quầy 5.000",
-   "Hết 'Chờ hoàn'; khoản 5.000 tính vào 'Hoàn tiền mặt' của ca đang mở")
-tc(CA, CA_NH, "/pos > Tạo đơn > QR", "Đơn tại quầy: Trà chanh S > Tạo đơn > QR", "20.000", "VietQR 20.000")
-tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển DƯ 2.000", SIM + " --delta 2000", "'Chuyển dư' 22.000 / 20.000")
-tc(CA, CA_NH, "Đơn hàng > Xác nhận", "Xác nhận, KHÔNG hoàn (để thử cảnh báo đóng ca)", "—", "Đơn Đã thanh toán; 'Chờ hoàn' 2.000 còn treo")
-tc(CA, CA_NH, "/pos > Tạo đơn > QR rồi Thu tiền mặt", "Đơn tại quầy: Nước suối x1 > Tạo đơn > QR (không chuyển) > Thu tiền mặt", "20.000",
-   "Đơn Đã thanh toán bằng tiền mặt")
-tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển ĐỦ cho đơn vừa thu tiền mặt (thanh toán trùng)", SIM,
-   "Phản hồi 'cần đối soát'; đơn giữ thanh toán tiền mặt; nhãn 'Thanh toán trùng', Chờ hoàn 20.000; quản lý nhận thông báo")
-tc(MA, MA_NH, "/pos/orders > đơn trùng > Đã hoàn", "Hình thức Chuyển khoản, 20.000, lý do 'Hoàn tiền chuyển trùng'", "Hoàn tay qua ngân hàng",
-   "Hết Chờ hoàn; không ảnh hưởng tiền mặt của ca")
+tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển DƯ 5.000", SIM + " --delta 5000",
+   "Đơn vẫn nháp, nhãn 'Cần xử lý' ('Chuyển dư: đã nhận 30.000 / cần 25.000'); KHÔNG tự xác nhận", "Để nguyên để thử cảnh báo đóng ca (mục 9)")
+tc(CA, CA_NH, "/pos > Tạo đơn > QR > đóng QR > Thu tiền mặt", "Đơn tại quầy: Nước suối x1 > Tạo đơn > QR > × đóng QR > Thu tiền mặt", "20.000",
+   "Màn khách: tắt QR khi đóng, rồi 'Thanh toán thành công' ~5 giây và về màn chờ; đơn Đã thanh toán bằng tiền mặt")
+tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển ĐỦ cho đơn vừa thu tiền mặt (khách đã quét QR trước khi đóng)", SIM,
+   "Phản hồi 'cần đối soát'; đơn giữ thanh toán tiền mặt; nhãn 'Cần xử lý' (Thanh toán trùng); thu ngân tạo đơn thấy toast trên /pos + chuông Desk; quản lý nhận thông báo",
+   "Hoàn tiền trùng làm tay ngoài hệ thống")
+tc(CA, CA_NH, "/pos > Tạo đơn > QR > đóng QR", "Đơn tại quầy: Trà chanh S > Tạo đơn > QR > × đóng QR (chưa thu tiền)", "20.000", "Thẻ 'QR đã đóng'")
+tc(ADMIN, "WSL Ubuntu", "Terminal", "Giả lập chuyển ĐỦ cho đơn Trà chanh (tiền về sau khi đã đóng QR)", SIM,
+   "Đơn tự xác nhận Đã thanh toán (chuyển khoản); màn khách 'Thanh toán thành công' nếu đang hiện đơn này")
 tc(GUEST, "Khách QR 1", QR_LL, "Mở link QR của Lê Lợi (chưa có ca Lê Lợi mở)", "—", "Báo 'Quán chưa mở bán'")
 
 sec("7. CHI NHÁNH KHÁC + TỒN KHO THẤP (Lê Lợi)")
@@ -231,12 +233,13 @@ sec("9. ĐÓNG CA (Thu ngân Nguyễn Huệ)")
 tc(CA, CA_NH, "/pos", "Tạo 1 đơn nháp Cà phê đen S (không thu tiền)", "—", "Đơn nháp")
 tc(CA, CA_NH, "MYPOS Cashier > Shift > POS Closing Entry > + Add", "Chọn POS Opening Entry của ca NH > Save > Submit", "—",
    "Bị chặn, liệt kê đơn nháp (và đơn Đã thanh toán còn Chưa làm / Đã làm nếu có)")
-tc(CA, CA_NH, "Đơn hàng", "Hủy đơn nháp (lý do 'Đặt nhầm'); kết thúc mọi đơn còn Chưa làm / Đã làm", "—", "Không còn đơn dở")
-tc(CA, CA_NH, "POS Closing Entry (mở lại)", "Đọc phần đầu form", "—",
-   "Hiện: Hoàn tiền mặt đã ghi nhận 5.000; Tiền mặt cần đếm = tiền mặt dự kiến − 5.000; danh sách dư chờ hoàn (đơn 2.000)")
-tc(CA, CA_NH, "POS Closing Entry > bảng thanh toán", "Nhập Closing Amount: Cash = 'Tiền mặt cần đếm'; QR Bank Transfer = Expected > Submit",
-   "Tiền mặt dự kiến (ERPNext) = 500.000 đầu ca + các đơn tiền mặt + thu bù tiền mặt",
-   "Hộp cảnh báo (không chặn) liệt kê đơn 'Chờ hoàn' 2.000; Submit được; chênh lệch tiền mặt = −5.000 (đúng số đã hoàn), 'chưa giải thích' = 0")
+tc(CA, CA_NH, "POS Closing Entry > Save (chưa Submit)", "Lưu phiếu khi còn đơn 'Cần xử lý' (đơn chuyển dư ở mục 6)", "—",
+   "Hộp cảnh báo (không chặn) liệt kê đơn nháp 'Cần xử lý'; nhưng đơn nháp kênh quầy vẫn chặn Submit như mọi đơn nháp")
+tc(CA, CA_NH, "Đơn hàng", "Hủy đơn nháp Cà phê đen S (lý do 'Đặt nhầm'); hủy đơn 'Cần xử lý' (tick xác nhận đã hoàn tiền tay); kết thúc mọi đơn còn Chưa làm / Đã làm", "—",
+   "Không còn đơn dở")
+tc(CA, CA_NH, "POS Closing Entry > bảng thanh toán", "Nhập Closing Amount = Expected cho Cash và QR Bank Transfer > Submit",
+   "Tiền mặt dự kiến (ERPNext) = 500.000 đầu ca + các đơn tiền mặt",
+   "Submit được; không còn phần 'tiền mặt cần đếm' / 'chờ hoàn' (tính năng thu bù / hoàn đã gỡ 2026-12-15)")
 tc(CA, CA_NH, "Desk > POS Invoice", "Lọc POS Profile NH, hôm nay", "—", "Các đơn của ca = Consolidated; có Sales Invoice gộp (POS Invoice Merge Log)")
 tc(CA, CA_NH, "/pos", "Thử tạo đơn sau khi đóng ca", "—", "Bị chặn: chưa mở ca")
 
@@ -405,7 +408,7 @@ DATA = [
       ["Chuyển đủ", '"$PY" "$REPO/tools/uat/sepay_pay.py" --invoice <số đơn, vd. 03210>'],
       ["Chuyển thiếu 10.000", '"$PY" "$REPO/tools/uat/sepay_pay.py" --invoice <số đơn> --delta -10000'],
       ["Chuyển dư 5.000", '"$PY" "$REPO/tools/uat/sepay_pay.py" --invoice <số đơn> --delta 5000'],
-      ["Chuyển đúng một số tiền (chuyển bù)", '"$PY" "$REPO/tools/uat/sepay_pay.py" --invoice <số đơn> --amount 5000'],
+      ["Chuyển đúng một số tiền", '"$PY" "$REPO/tools/uat/sepay_pay.py" --invoice <số đơn> --amount 5000'],
       ["Lưu ý", "Đơn phải đã có mã thanh toán (đã bấm 'QR' ở Đơn hàng, hoặc khách đã đặt ở /order). Chỉ chi nhánh NH có Secret HMAC."]]),
 ]
 

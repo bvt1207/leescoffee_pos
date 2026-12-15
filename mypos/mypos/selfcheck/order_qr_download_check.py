@@ -69,7 +69,7 @@ def check_order_qr_download():
 			raise e
 		c.clear_rate_limits()
 		item = [{"item_code": A["item"], "qty": 1, "options": []}]
-		tok = c.guest_login("A", phone(), "ZZTEST DL Khach 1")
+		tok = c.guest_login("A", phone(), "ZZTEST CHAOS DL Khach 1")
 		o, e = c.guest(Q.create_order, tok, frappe.as_json(item), "Take Away")
 		q, e = c.guest(Q.create_payment_qr, tok, o["invoice_name"])
 		va = frappe.db.get_value("Branch", A["branch"], ["sepay_va_account", "sepay_bank_code"], as_dict=True)
@@ -87,7 +87,7 @@ def check_order_qr_download():
 			and qs.get("acc") == [va.sepay_va_account], url)
 
 		n_calls = len(calls)
-		tok2 = c.guest_login("A", phone(), "ZZTEST DL Khach 2")
+		tok2 = c.guest_login("A", phone(), "ZZTEST CHAOS DL Khach 2")
 		_r, e1 = download(tok2, o["invoice_name"])
 		_r, e2 = download(tok, "ACC-PSINV-ZZTEST-KHONG-CO")
 		c.ok("D3 đơn của phiên khác / không tồn tại -> 'Không tìm thấy đơn', không gọi máy chủ ảnh", isinstance(e1, frappe.DoesNotExistError)

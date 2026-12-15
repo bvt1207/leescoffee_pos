@@ -207,6 +207,16 @@ bench --site <site> execute mypos.selfcheck.test_shop.zz_test_shop --kwargs "{'a
 bench --site <site> execute mypos.selfcheck.test_shop.zz_test_shop --kwargs "{'action': 'drop', 'tag': 'ZZTEST-1127130501ABC'}"
 ```
 
+Dữ liệu PHỤ còn lại sau khi đã drop quán thử (2026-12-15): Customer "ZZTEST%" không còn chứng từ, Error Log có chữ "ZZTEST", Comment / Version /
+Notification Log trỏ tới chứng từ POS không còn tồn tại, Deleted Document (thùng rác của `delete_doc`) của bản ghi ZZTEST:
+
+```bash
+bench --site <site> execute mypos.selfcheck.cleanup_test_logs.zz_cleanup_test_logs                     # xem trước, chỉ đọc
+bench --site <site> execute mypos.selfcheck.cleanup_test_logs.zz_cleanup_test_logs --kwargs "{'apply': 1}"   # xóa
+```
+
+Khách đăng nhập /order trong selfcheck đặt tên "ZZTEST CHAOS ..." để `chaos_common.Ctx.cleanup` tự xóa.
+
 Dữ liệu riêng của từng test (POS Profile "ZZTEST <tên test> ...", user `zz.test.*`) bình thường do chính test dọn. Còn sót thì trong
 `bench --site <site> console`:
 
