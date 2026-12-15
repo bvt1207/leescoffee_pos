@@ -322,6 +322,12 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       Đã push `49eebb0` (Van báo 39/39). Đợt 3 (Van báo 40/40, 2026-12-10): đổi điểm = dòng "Đổi điểm" âm (`options.md` §10b); thu bù / hoàn tiền làm tay + ghi nhận,
       "Chờ hoàn", đóng ca: tiền mặt cần đếm, POS Shift Report, /order "Đang kiểm tra thanh toán" (`sepay.md` §3e–§3f); `payment_adjust_check` (40 test).
       **Đã test Pass** (2026-12-10, Van báo Pass 40/40 + duyệt; `46dc8e0`, `498e4a6`). Tồn đọng: A5a (đóng ca song song, chấp nhận), M1 / M2 / H2.
+- [x] mypos (vẫn 0.5.0) — rút gọn chuyển khoản dư / thiếu (2026-12-15): QR động (số tiền cố định khi quét) nên dư / thiếu hiếm xảy ra; gỡ "Đã thu bù",
+      "Xác nhận", "Hoàn tiền + hủy", "Đã hoàn" (`resolve_payment_review`), "Chờ hoàn", nhật ký thu bù / hoàn, tự xác nhận khi chuyển bù đủ, tiền mặt cần đếm
+      ở đóng ca + POS Shift Report (`payment_adjust.py`, `get_shift_payment_adjustments`). Giữ: khớp tiền tự xác nhận; lệch -> nháp + cờ "Cần xử lý" (không nút,
+      xử lý tay ngoài hệ thống); webhook trùng ghi một lần; /order không hiện lại QR; khóa Thu tiền mặt; Hủy cần xác nhận (force); đóng ca cảnh báo.
+      Selfcheck `payment_guard_check` (thay `payment_adjust_check`, vẫn 40 test). **Đã test Pass** (2026-12-15, check_everything 40/40 + chaos_sepay 72/72,
+      Van báo Pass; `e73ac5a`). Rule: `mypos/docs/rules/sepay.md` §3d. Tồn đọng: sheet "Script kiểm thử" + `tools/uat/make_uat_sheet.py` còn bước thu bù / hoàn.
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
