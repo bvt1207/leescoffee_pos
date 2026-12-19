@@ -11,8 +11,7 @@
 ## 1. Luồng
 
 1. Admin tạo `MYPOS Order QR` (Desk): chọn Branch → `token` tự sinh (`secrets.token_urlsafe(18)`, 24 ký tự,
-   không sửa được), `order_url = get_url("/order/<token>")` (theo `host_name` của site, `deploy.md` §3; in lại mã khi đổi host), nút "In mã QR" (SVG qua `pyqrcode` có sẵn của
-   Frappe; không có thì chỉ hiện URL). Thu hồi: bỏ chọn `enabled` (chặn cả phiên đang mở).
+   không sửa được), địa chỉ trong QR TỰ ĐỘNG theo trang Desk đang mở (§1a), nút "In mã QR" (SVG qua `pyqrcode` có sẵn của Frappe; không có thì chỉ hiện URL). Thu hồi: bỏ chọn `enabled` (chặn cả phiên đang mở).
 2. Khách quét → `get_shop(qr_token)` (thương hiệu từ Branch, `is_open`) → `login(qr_token, mobile, customer_name)`.
 3. `get_menu` → `preview` → `create_order(order_type)` → `create_payment_qr` → khách chuyển khoản
    → `sepay_webhook` (đã xác thực API key) submit đơn → hook `on_submit` đặt `Chưa làm` → Kitchen.
@@ -31,6 +30,20 @@
    {số} …" (`STAGE_MESSAGES_WITH_PHONE`, `get_brand_info` một lần mỗi request); thiếu số → câu cũ.
 5. Đơn đã hủy / hết hạn (2026-11-23): `_own_invoice` nhận docstatus 0/1/2 → `get_order` không lỗi "Không tìm thấy đơn", trả stage `expired`, nhãn
    "Đã hủy / hết hạn" (PaymentView / MyOrdersPanel: "Đơn đã hủy hoặc hết hạn thanh toán"); `create_payment_qr` → "Đơn đã hủy hoặc hết hạn. Vui lòng đặt lại."
+
+## 1a. Địa chỉ trong mã QR (2026-12-19, chủ dự án chốt)
+
+- Không cố định địa chỉ trong code / bắt buộc trong site_config: địa chỉ tự đúng ở localhost, ngrok, tên miền cloud, IP mạng nội bộ.
+- `mypos_order_qr.build_order_url` / `order_url_info` KHÔNG dùng `frappe.utils.get_url` (developer_mode nối `webserver_port` → `:8002`). Lấy từ request
+  của người dùng ĐÃ ĐĂNG NHẬP đang mở form: `X-Forwarded-Proto` (http / https) hoặc scheme; `Host` (kèm cổng chỉ khi trình duyệt dùng cổng đó).
+  Không tin header ngoài ngữ cảnh đó (Guest / không request → không sinh địa chỉ; Host có ký tự lạ → từ chối).
+- Ghi đè tùy chọn: site_config `mypos_public_url`.
+- `get_qr_image` tính lại mỗi lần xem / in, trả `url`, `source` (request / config), `host_kind`, `warning`, `can_print`; form hiện địa chỉ được mã hóa.
+  localhost / 127.0.0.1 / ::1 → vẫn hiện ảnh QR để xem thử, chỉ khóa nút "In mã QR" + cảnh báo đỏ ("Mã QR này chỉ dùng được trên máy này; hãy mở Desk
+  bằng tên miền công khai rồi in lại"); IP mạng riêng → cảnh báo "chỉ dùng được khi cùng mạng wifi", vẫn in. Field `order_url` giữ để tương thích,
+  ẩn trên form, không dùng để in; "Sao chép URL" chép địa chỉ tự tính.
+- Đây là nơi DUY NHẤT trong app sinh URL tuyệt đối cho khách (đã rà 2026-12-19). Cách đặt theo môi trường + đẩy lên cloud: `deploy.md` §3.
+- Kiểm: `selfcheck/order_qr_url_check.py`.
 
 ## 2. Quyết định đã chốt (chủ dự án, 2026-11-14)
 
@@ -133,8 +146,10 @@ Job `order_cancel.auto_cancel_stale_drafts` (cron `*/5 * * * *`, `doctype/pos_in
   rate limit `qr_image` 10 / 10 phút / phiên). Server tự ghép URL ảnh VietQR từ dữ liệu ĐƠN (VA + mã ngân hàng của Branch, số tiền, `payment_code`),
   không nhận URL từ client (tham số lạ bị bỏ / từ chối); chỉ tải từ đúng máy chủ của `get_sepay_qr_url` qua https, timeout 8 giây, tối đa 2 MB, chỉ
   ảnh; trả file tải xuống (`Content-Disposition`), tên = mã đơn. Chỉ đơn của phiên (`_own_invoice` theo sid), còn nháp, còn hạn, không "Đang kiểm tra
-  thanh toán", đã có mã QR. Lỗi mạng / ảnh lỗi → "Không tải được ảnh mã QR từ máy chủ ngân hàng…". Điện thoại có Web Share (chia sẻ file) → bảng chia
-  sẻ ("Lưu hình ảnh"); không có → tải file; luôn kèm hướng dẫn nhấn giữ ảnh. Nút chép nội dung chuyển khoản (không hiện số tài khoản / ô chép số tiền —
+  thanh toán", đã có mã QR. Lỗi mạng / ảnh lỗi → "Không tải được ảnh mã QR từ máy chủ ngân hàng…". Ảnh được **tải sẵn** ngay khi QR hiện ra (tải lại khi mã đổi); bấm nút thì gọi
+  `navigator.share` **đồng bộ** trong cú chạm (iOS từ chối share sau một bước await mạng — `NotAllowedError`, sửa 2026-12-19). Thứ tự: bảng chia sẻ
+  ("Lưu hình ảnh", kiểm `canShare({files})`) → `<a download>` → ảnh to + hướng dẫn nhấn giữ (nút "Hiện ảnh to"). Khách tự đóng bảng chia sẻ
+  (AbortError) → im lặng; lỗi khác → "Không lưu được ảnh, hãy nhấn giữ ảnh QR rồi chọn Lưu ảnh." (không hiện lỗi tiếng Anh của trình duyệt). Nút chép nội dung chuyển khoản (không hiện số tài khoản / ô chép số tiền —
   chủ dự án chốt 2026-12-15); ghi chú hạn QR theo `pay_window_minutes` (`create_payment_qr`). Không đổi luồng thanh toán / tự xác nhận. Kiểm: `selfcheck/order_qr_download_check.py` (máy chủ ảnh giả lập).
   [Unverified] Ảnh thật lấy từ `vietqr.app` — bench cần ra internet tới máy chủ này.
 

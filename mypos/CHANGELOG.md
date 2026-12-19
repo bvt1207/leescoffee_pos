@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Địa chỉ trong mã QR đặt món tự động theo môi trường (2026-12-19):** trước đây dùng `frappe.utils.get_url`, ở developer_mode bị nối cổng bench
+  (`https://<ngrok>:8002/order/...` → điện thoại không vào được). Nay lấy từ request của người đang mở form (X-Forwarded-Proto + Host, cổng chỉ khi
+  trình duyệt dùng), ghi đè tùy chọn `mypos_public_url`; tính lại mỗi lần xem / in, form hiện địa chỉ trong QR; localhost hiện ảnh QR nhưng khóa In, IP mạng riêng cảnh
+  báo (`docs/deploy.md` §3, `docs/rules/order-qr.md` §1a). Không cần migrate; cần `bench --site <site> clear-cache` (JS form). In lại mã QR cũ.
+
 ### Added
 - **Đóng QR đồng bộ màn khách (2026-12-15)** — cần `bench migrate` (giá trị mới "Đã đóng" của `POS Invoice.payment_status`) + `npm run build` +
   `bench build --app mypos` + restart: nút đóng QR ở Đơn hàng gọi `pos_api.close_qr` ("Đang chờ" -> "Đã đóng", giữ mã; màn khách `/pos/customer` tắt

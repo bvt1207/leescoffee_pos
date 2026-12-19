@@ -80,6 +80,8 @@ def check_everything(include_write=True, only=None):
 		("customer_display_qr_check", "check_customer_display_qr"),
 		# 2026-12-15: /order lưu ảnh QR qua server, chép số tài khoản / số tiền / nội dung (docs/rules/order-qr.md §8)
 		("order_qr_download_check", "check_order_qr_download"),
+		# 2026-12-19: địa chỉ QR đặt món tự động theo request (không :8002 do dev mode), chặn in localhost (docs/rules/order-qr.md §1a)
+		("order_qr_url_check", "check_order_qr_url"),
 	]
 	FAIL_RE = re.compile(r"^\s*FAIL\b", re.M)
 	PASS_RE = re.compile(r"^\s*(?:PASS\b|OK\s)", re.M)

@@ -134,11 +134,15 @@ def run_order_qr_selftest(branch=None):
 		print(f"Branch={branch} POS Profile={pname} ca={shift.name} (user {shift.user})\n")
 
 		# ---------------- 1. Mã QR theo branch ----------------
-		qr = frappe.get_doc({"doctype": "MYPOS Order QR", "branch": branch, "note": "selftest"}).insert()
-		made["qr"].append(qr.name)
-		check("1a Mã QR có token >= 24 ký tự", len(qr.token or "") >= 24, qr.token)
-		check("1b order_url kết thúc bằng /order/<token>", (qr.order_url or "").endswith("/order/" + qr.token), qr.order_url)
-		img = get_qr_image(qr.name)
+		# 2026-12-19: địa chỉ QR theo request của trang Desk đang mở -> giả lập request (bench execute không có request).
+		from mypos.selfcheck.desk_request import desk_request
+
+		with desk_request("https://shop.example.com"):
+			qr = frappe.get_doc({"doctype": "MYPOS Order QR", "branch": branch, "note": "selftest"}).insert()
+			made["qr"].append(qr.name)
+			check("1a Mã QR có token >= 24 ký tự", len(qr.token or "") >= 24, qr.token)
+			check("1b order_url kết thúc bằng /order/<token>", (qr.order_url or "").endswith("/order/" + qr.token), qr.order_url)
+			img = get_qr_image(qr.name)
 		check("1c get_qr_image trả SVG (pyqrcode có sẵn)", bool(img.get("svg")), "có SVG" if img.get("svg") else "svg None -> chỉ có URL")
 		qr_off = frappe.get_doc({"doctype": "MYPOS Order QR", "branch": branch, "enabled": 0}).insert()
 		made["qr"].append(qr_off.name)

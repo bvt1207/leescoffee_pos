@@ -85,7 +85,7 @@ Gửi body bằng `--data-binary` đúng chuỗi đã ký (không định dạng
 
 ## D. Web đặt món QR `/order/<token>`
 
-Cần: một ca đang mở của POS Profile chi nhánh; `MYPOS Order QR` của Branch; `host_name` đúng (`deploy.md` §3).
+Cần: một ca đang mở của POS Profile chi nhánh; `MYPOS Order QR` của Branch; mã QR in khi mở Desk bằng địa chỉ khách vào được — không phải localhost (`deploy.md` §3).
 
 | # | Thao tác | Mong đợi | PASS / FAIL |
 |---|---|---|---|

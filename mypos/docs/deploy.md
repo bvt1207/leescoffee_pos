@@ -65,28 +65,32 @@ location /socket.io {
 - socket.io nghe `::9001`; Windows chỉ tới được qua `localhost:9001` / `[::1]:9001`, **không** qua `127.0.0.1:9001` → mở site bằng
   `http://localhost:8001` (chi tiết `docs/rules/realtime.md` §6).
 
-## 3. Link trong mã QR đặt món (`/order/<token>`) và `host_name`
+## 3. Link trong mã QR đặt món (`/order/<token>`) — địa chỉ TỰ ĐỘNG (2026-12-19)
 
-- Link dựng ở MỘT nơi: `doctype/mypos_order_qr/mypos_order_qr.py::build_order_url(token)` = `frappe.utils.get_url("/order/" + token)`.
-  Không có chuỗi ghi cứng localhost / IP / cổng (đã kiểm 2026-11-25).
-- `get_url()` (Frappe v16.30, đã đọc mã): dùng `host_name` (hoặc `hostname`) trong `site_config.json` nếu có; không có thì lấy host của
-  request đang chạy (trình duyệt đang mở Desk bằng địa chỉ nào thì link theo địa chỉ đó); ngoài request thì `http://<tên site>`.
-- Hai chỗ dùng link:
-  - Field `order_url` trên form: ghi khi **lưu** bản ghi `MYPOS Order QR` (giá trị lúc lưu, có thể cũ).
-  - Nút **"In mã QR"** (`get_qr_image`): dựng lại link **lúc in** → luôn theo `host_name` / host hiện tại.
-- DEV hiện tại: chưa đặt `host_name` → link = host mở Desk, ví dụ `http://localhost:8001/order/<token>` (mở Desk bằng `localhost:8001`)
-  hoặc `http://127.0.0.1:8001/order/<token>`. Điện thoại KHÔNG mở được link localhost / 127.0.0.1.
+- Dựng ở MỘT nơi: `doctype/mypos_order_qr/mypos_order_qr.py` (`build_order_url`, `order_url_info`). **Không dùng `frappe.utils.get_url`**: ở
+  developer_mode Frappe nối `webserver_port` của bench vào địa chỉ (`frappe/utils/data.py` `get_url`, đã đọc mã v16.61) → link qua ngrok thành
+  `https://<ngrok>:8002/...`, điện thoại không vào được (`ERR_CONNECTION_TIMED_OUT`).
+- Địa chỉ lấy từ **request của người dùng đã đăng nhập đang mở form mã QR**: giao thức = `X-Forwarded-Proto` (http / https) nếu có, không thì scheme
+  của request; tên miền = `Host` của request, **kèm cổng chỉ khi chính trình duyệt đã dùng cổng đó**. Không tự nối cổng của bench. Host có ký tự lạ
+  → không sinh địa chỉ. Guest / chạy nền (không request) → không sinh địa chỉ.
+- Mỗi lần mở form / bấm "In mã QR" / "Sao chép URL" đều tính lại; form hiện đúng địa chỉ được mã hóa vào QR, "Sao chép URL" chép địa chỉ này.
+  Field `order_url` (giữ để tương thích) **ẩn trên form** (giá trị đã lưu có thể là địa chỉ cũ), chỉ cập nhật khi lưu bản ghi có request — không dùng để in.
+- **Ghi đè tùy chọn:** `bench --site <site> set-config mypos_public_url "https://<tên miền>"` → mọi mã QR dùng địa chỉ này (bỏ "/" cuối), kể cả khi
+  mở Desk bằng localhost. Không bắt buộc. Dùng khi Desk của quản lý chỉ mở được bằng địa chỉ nội bộ nhưng khách vào bằng tên miền khác.
+- Kiểm địa chỉ trước khi in (form hiện cảnh báo):
 
-| Môi trường | Lệnh đặt `host_name` | Ghi chú |
+| Mở Desk bằng | Địa chỉ trong QR | In |
 |---|---|---|
-| DEV, chỉ test trên máy | `bench --site <site> set-config host_name "http://localhost:8001"` | Ghi cả cổng |
-| DEV, quét bằng điện thoại cùng wifi | `bench --site <site> set-config host_name "http://<IP LAN của máy Windows>:8001"` | [Unverified] WSL2 chế độ NAT: điện thoại vào IP LAN của Windows cần `netsh interface portproxy` tới IP WSL + mở firewall cổng 8001 (hoặc `networkingMode=mirrored`). IP LAN đổi → đặt lại |
-| UAT | `bench --site <site> set-config host_name "https://uat.<tên miền>"` | |
-| Production | `bench --site <site> set-config host_name "https://<tên miền>"` | HTTPS + tên miền thật (nginx, `bench setup lets-encrypt`) |
+| `http://localhost:8002`, `127.0.0.1`, `[::1]` | giữ nguyên (có cổng) | Vẫn hiện ảnh QR để xem thử; **khóa nút "In mã QR"** + cảnh báo đỏ "Mã QR này chỉ dùng được trên máy này; hãy mở Desk bằng tên miền công khai rồi in lại." |
+| IP mạng riêng (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`), vd. `http://192.168.1.20:8002` | giữ cổng trình duyệt dùng | Được, cảnh báo "chỉ dùng được khi cùng mạng wifi" |
+| ngrok, vd. `https://libby-unequable-marta.ngrok-free.dev` | `https://<ngrok>/order/<token>` (không cổng) | Được |
+| Tên miền cloud, vd. `https://pos.<tên miền>` | `https://pos.<tên miền>/order/<token>` | Được |
 
-- Đổi `host_name` xong: `bench --site <site> clear-cache` → mở từng `MYPOS Order QR` → **Save** (cập nhật `order_url`) và **In mã QR lại**,
-  dán lại mã mới tại quán. Mã đã in theo host cũ vẫn trỏ host cũ (token không đổi, chỉ đổi phần địa chỉ).
-- Không đổi token khi chỉ đổi host; muốn thu hồi mã: bỏ chọn `enabled` và tạo mã mới.
+- DEV dùng ngrok miễn phí có tên miền ổn định: chạy ngrok tới cổng web bench (`ngrok http --url=<tên miền ngrok> 8002`), **mở Desk bằng tên miền
+  ngrok** rồi in mã. [Unverified] ngrok giữ nguyên Host header (mặc định); nếu chạy với `--host-header=rewrite` thì Host thành localhost → form chặn in.
+- **Đẩy lên cloud / đổi tên miền:** mã đã in mang địa chỉ cũ (token không đổi). Mở Desk bằng tên miền thật → mở từng `MYPOS Order QR` → **In mã QR
+  lại** và dán lại tại quán. Muốn thu hồi mã: bỏ chọn `enabled`, tạo mã mới.
+- Trang `/order` dùng đường dẫn tương đối cho JS / CSS / API (`www/mypos_order.html`) → chạy được dưới mọi địa chỉ.
 
 ## 4. Treo TV màn theo dõi đơn (`/pos/status`, 2026-11-27)
 

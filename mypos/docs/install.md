@@ -64,8 +64,9 @@ Không có dữ liệu mẫu trong code. Mọi mục dưới đây nhập trên 
 7. [ ] **MYPOS Menu** cùng Price List của POS Profile; **MYPOS Option Group** (đường / đá / topping) nếu dùng (`docs/rules/options.md` §6).
 8. [ ] **MYPOS Buzzer** (thẻ bàn) gắn Branch; **MYPOS Order QR** gắn Branch (in mã từ form); **MYPOS Banner** (ảnh public, 16:9).
 9. [ ] **POS Settings** (ERPNext): `invoice_type = POS Invoice` (đóng ca gộp POS Invoice).
-10. [ ] **host_name** của site (URL trong mã QR đặt món, `docs/deploy.md` §3):
-    `bench --site <site> set-config host_name "http://<host>:<port>"`. Đổi host thì in lại mã QR.
+10. [ ] **In mã QR đặt món** khi mở Desk bằng **địa chỉ khách vào được** (tên miền / ngrok / IP wifi quán) — địa chỉ trong QR tự lấy theo trang
+    đang mở, localhost bị chặn in (`docs/deploy.md` §3). Tùy chọn: `bench --site <site> set-config mypos_public_url "https://<tên miền>"`.
+    Đổi tên miền thì in lại mã QR.
 11. [ ] Webhook SePay: URL `https://<host>/api/method/mypos.mypos.doctype.sepay.sepay.sepay_webhook` (`docs/rules/sepay.md`, `order-qr.md` §3).
 12. [ ] Scheduler bật: `bench --site <site> scheduler status` (disabled → `bench --site <site> enable-scheduler`).
 
