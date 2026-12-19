@@ -1656,6 +1656,45 @@ button:disabled {
 	min-height: 44px;
 }
 
+.qo-linkbtn {
+	background: none;
+	border: 0;
+	padding: 0;
+	color: var(--qo-accent);
+	text-decoration: underline;
+	font: inherit;
+	cursor: pointer;
+}
+
+.qo-pay__big {
+	position: fixed;
+	inset: 0;
+	z-index: 60;
+	background: rgba(0, 0, 0, 0.6);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+}
+
+.qo-pay__big-card {
+	background: #fff;
+	border-radius: 16px;
+	padding: 16px;
+	max-width: 420px;
+	width: 100%;
+	text-align: center;
+}
+
+.qo-pay__big-card img {
+	width: 100%;
+	height: auto;
+	display: block;
+	/* cho phép nhấn giữ để lưu ảnh trên iOS */
+	-webkit-touch-callout: default;
+	user-select: auto;
+}
+
 .qo-pay__save-msg {
 	margin: 4px 0;
 }
