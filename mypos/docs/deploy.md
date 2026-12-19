@@ -83,7 +83,7 @@ location /socket.io {
 |---|---|---|
 | `http://localhost:8002`, `127.0.0.1`, `[::1]` | giữ nguyên (có cổng) | Vẫn hiện ảnh QR để xem thử; **khóa nút "In mã QR"** + cảnh báo đỏ "Mã QR này chỉ dùng được trên máy này; hãy mở Desk bằng tên miền công khai rồi in lại." |
 | IP mạng riêng (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`), vd. `http://192.168.1.20:8002` | giữ cổng trình duyệt dùng | Được, cảnh báo "chỉ dùng được khi cùng mạng wifi" |
-| ngrok, vd. `https://libby-unequable-marta.ngrok-free.dev` | `https://<ngrok>/order/<token>` (không cổng) | Được |
+| ngrok, vd. `https://<tên-miền-tĩnh>.ngrok-free.dev` | `https://<ngrok>/order/<token>` (không cổng) | Được |
 | Tên miền cloud, vd. `https://pos.<tên miền>` | `https://pos.<tên miền>/order/<token>` | Được |
 
 - DEV dùng ngrok miễn phí có tên miền ổn định: chạy ngrok tới cổng web bench (`ngrok http --url=<tên miền ngrok> 8002`), **mở Desk bằng tên miền

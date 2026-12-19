@@ -20,7 +20,7 @@ def check_order_qr_url():
 	from mypos.selfcheck.desk_request import desk_request
 
 	c = Ctx("order_qr_url (địa chỉ QR tự động)")
-	NGROK = "libby-unequable-marta.ngrok-free.dev"
+	NGROK = "example-shop.ngrok-free.dev"  # tên miền mẫu (không dùng tên miền thật)
 
 	def info(key, base, headers=None, host=None):
 		with desk_request(base, headers, host):
