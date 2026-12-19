@@ -334,6 +334,13 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       URL theo đơn, chỉ đơn của phiên), chép nội dung chuyển khoản (không hiện số tài khoản). Selfcheck `customer_display_qr_check`, `order_qr_download_check`
       (42 test). **Đã test Pass** (2026-12-15, 42/42 + chaos_sepay 72/72, Van báo Pass TC1–TC5; `17fc72c`). Rule: `mypos/docs/rules/customer_display.md` §2,
       `order-qr.md` §8. Pending: pha nhầm / khách không nhận; tồn kho topping (giữ là phụ thu) — `mypos/docs/rules/roles.md` §8, `options.md` §9c.
+- [x] mypos (vẫn 0.5.0) — địa chỉ mã QR đặt món tự động + lưu ảnh QR trên iPhone (2026-12-19): bỏ `frappe.utils.get_url` (developer_mode nối `:8002`
+      → điện thoại qua ngrok không vào được); địa chỉ lấy từ request của người đã đăng nhập (X-Forwarded-Proto + Host, cổng chỉ khi trình duyệt dùng),
+      `mypos_public_url` chỉ là ghi đè tùy chọn; form tính lại mỗi lần xem / in, localhost vẫn hiện QR nhưng khóa In, IP mạng riêng cảnh báo, ẩn `order_url` cũ.
+      `/order` "Lưu ảnh QR": tải sẵn ảnh, `navigator.share` đồng bộ (iOS NotAllowedError), dự phòng `<a download>` → ảnh to + nhấn giữ. Selfcheck
+      `order_qr_url_check` (43 test). **Đã test Pass** (2026-12-19, 43/43, Van báo Pass; `aa9facf`, `a5e0b72`). Rule: `mypos/docs/deploy.md` §3,
+      `mypos/docs/rules/order-qr.md` §1a, §8. Ghi chú: trang trắng iPhone qua ngrok miễn phí = trang cảnh báo ngrok (ERR_NGROK_6024) chèn vào order.js /
+      order.css, không sửa app (chẩn đoán 2026-12-19).
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 
