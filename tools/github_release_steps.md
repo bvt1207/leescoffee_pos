@@ -127,6 +127,24 @@ bench --site <site> execute mypos.selfcheck.check_everything.check_everything --
 4. Bench DEV hiện tại (`~/frappe-bench/apps/mypos` có `.git` riêng của `bench new-app`): tiếp tục quy trình copy `tools/copy_mypos_steps.md`;
    không trộn `git pull` với copy trên cùng thư mục.
 
+## 6b. Từ 2026-12-19: phát hành bằng COMMIT GỘP (không đẩy thẳng nhánh subtree split)
+
+Lịch sử repo phát triển có commit chứa thông tin không công khai (vd. tên miền ngrok thật trong `aa9facf`). Vì vậy nhánh công khai từ
+`0ad27d1` không còn là nhánh `git subtree split`: mỗi lần phát hành = MỘT commit có cây thư mục = `mypos/` hiện tại, cha = `main` công khai.
+Vẫn là fast-forward, không `--force`.
+
+```bash
+git subtree split --prefix=mypos -b mypos-split-tmp        # cây thư mục mới nhất của mypos/
+git fetch mypos
+NEW=$(git commit-tree "$(git rev-parse 'mypos-split-tmp^{tree}')" -p "$(git rev-parse mypos/main)" -m "<tóm tắt thay đổi>")
+git branch -f mypos-release "$NEW"; git branch -D mypos-split-tmp
+# kiểm như bước 2 (clone tạm mypos-release) + grep thông tin riêng trong `git log -p`, rồi:
+git push mypos mypos-release:main
+git push mypos mypos-release:version-16
+```
+
+Không dùng `git push mypos mypos-split-tmp:main` (lịch sử khác -> bị từ chối; ép bằng --force sẽ đưa commit cũ lên công khai).
+
 ## 7. Lỡ công khai thông tin nhạy cảm
 
 1. **Ngay:** Settings → Change visibility → **Private** (hoặc xóa repo nếu cần chắc chắn).
