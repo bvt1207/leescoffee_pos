@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Security
+- **Cổng role cho 9 API (M1, 2026-12-23)** — cần restart: `get_pos_config`, `get_menu_items`, `get_status_board`, `get_status_board_orders` đòi role POS bất kỳ;
+  `get_buzzers`, `search_customers`, `get_customer_loyalty`, `create_customer`, `preview_pricing` đòi thu ngân / quản lý (`docs/rules/roles.md` §8).
+
+### Added
+- Ba giới hạn theo IP của `/order` đổi được qua site_config, mặc định không đổi: `mypos_login_ip_limit` (10 / 10 phút), `mypos_order_ip_limit`
+  (20 / 10 phút), `mypos_new_customer_ip_limit` (3 / giờ) (`docs/rules/order-qr.md` §3).
+- `/pos`, `/order` nạp JS / CSS kèm `?v=<mã build>` (băm nội dung file, `mypos/asset_version.py`): build mới không bị cache cũ.
+- `docs/deploy.md` §7: demo từ máy local qua Cloudflare Tunnel; §8: phương án Frappe Cloud.
+
 ### Fixed
 - **Địa chỉ trong mã QR đặt món tự động theo môi trường (2026-12-19):** trước đây dùng `frappe.utils.get_url`, ở developer_mode bị nối cổng bench
   (`https://<ngrok>:8002/order/...` → điện thoại không vào được). Nay lấy từ request của người đang mở form (X-Forwarded-Proto + Host, cổng chỉ khi

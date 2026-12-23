@@ -177,3 +177,25 @@ git push <remote repo mypos> mypos-release:version-16
 - Cài: `bench get-app https://github.com/bvt1207/mypos.git --branch version-16` rồi theo [install.md](install.md) §2.
 - Cập nhật bench đã cài từ GitHub: `bench update --app mypos` (hoặc `git pull` trong `apps/mypos`), `npm run build` trong `apps/mypos/pos`,
   `bench build --app mypos`, `bench --site <site> migrate`, khởi động lại bench.
+
+## 7. Demo từ máy local qua Cloudflare Tunnel (2026-12-23)
+
+- Named tunnel: `cloudflared` (WSL) → `http://localhost:8002`. Khóa tunnel (`cert.pem`, `<id>.json`) nằm ở `~/.cloudflared`, **không** đưa vào repo.
+- `~/.cloudflared/config.yml`: `ingress` một dòng `hostname: <tên miền>` → `service: http://localhost:8002`, dòng cuối `service: http_status:404`.
+  Không đặt `httpHostHeader` (địa chỉ mã QR lấy theo Host, §3).
+- Giới hạn `/order` theo IP: site demo đặt `mypos_login_ip_limit` 100, `mypos_order_ip_limit` 100, `mypos_new_customer_ip_limit` 50
+  (`bench --site <site> set-config -p <khóa> <số>`; mặc định và ý nghĩa: `docs/rules/order-qr.md` §3).
+- Realtime không đi qua tunnel → màn hình tự hỏi lại mỗi 3–4 giây; `/pos/status` hiện chấm vàng.
+- `/pos` khi chưa đăng nhập trả 403 (đúng thiết kế).
+- **Không mở tunnel vào `bench start` thường**: nó bật `DEV_SERVER` (API trả traceback cho cả khách) và debugger Werkzeug. Khi demo chạy
+  `bench start --no-dev --procfile <Procfile demo>`, dòng `web` dùng gunicorn (`127.0.0.1:8002`, WSGI = `frappe.app.application_with_statics()`), và tắt
+  System Settings → "Allow Error Traceback". Không sửa mã Frappe. Script (`demo_start.sh`, `demo_stop.sh`, `check_leak.sh`) nằm ngoài repo; chúng cố tình
+  gây lỗi dưới quyền khách và không mở tunnel khi còn lộ. Đổi mật khẩu mọi tài khoản trước khi mở tunnel.
+- Không chạy selfcheck / `chaos_*` khi tunnel đang mở.
+- Webhook SePay: `https://<tên miền>/api/method/mypos.mypos.doctype.sepay.sepay.sepay_webhook` (HMAC-SHA256). Đổi tên miền → in lại mã QR (§3).
+
+## 8. Frappe Cloud — phương án sau này (chưa làm, chưa thử trên FC)
+
+- Cần `package.json` ở GỐC app để FC build frontend: script `build` = `cd pos && npm ci --include=dev --no-audit --no-fund && npm run build`
+  (đã thử build trong thư mục tạm trên WSL; chưa thử trên FC).
+- App ở gốc repo (§6). Trên máy chủ production bật lại realtime theo §1.2; đặt lại `mypos_new_customer_ip_limit` theo nhu cầu.
