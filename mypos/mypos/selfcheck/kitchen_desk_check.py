@@ -2,7 +2,7 @@ def check_kitchen_desk(cleanup=True):
 	"""Kiểm tra POS KITCHEN vào Desk (desk_access = 1) và chặn API bán hàng theo role.
 
 	Chạy trong `bench --site <site> console`: dán cả hàm rồi gọi check_kitchen_desk().
-	Tự tạo 3 user tạm (mỗi người đúng 1 role POS, System User, không gán Customer), KHÔNG commit;
+	Tự tạo 3 user tạm (mỗi người đúng 1 role POS, System User, không gán Customer) + 1 user không có role POS, KHÔNG commit;
 	cuối hàm rollback + xóa cache roles nên không để lại dữ liệu.
 	Gọi API với tham số không hợp lệ: role đúng -> qua kiểm tra quyền rồi lỗi nghiệp vụ (không phải PermissionError);
 	KITCHEN -> PermissionError ngay ở _require_sale_role. Không tạo đơn, không mở ca.
@@ -111,6 +111,41 @@ def check_kitchen_desk(cleanup=True):
 						ok(blocked, f"KITCHEN gọi {name} -> bị chặn ({err}: {msg[:80]})")
 					else:
 						ok(not blocked, f"{role.split()[1]} gọi {name} -> qua kiểm tra quyền (lỗi nghiệp vụ mong đợi: {err}: {msg[:60]})")
+			finally:
+				frappe.set_user("Administrator")
+
+		print("== 5. M1 (2026-12-23): cổng role của API đọc / khách hàng ==")
+		from mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks import get_status_board_orders
+
+		NO_POS = "KHÔNG ROLE POS"
+		email = "zz.test.no.pos.role@example.com"
+		if frappe.db.exists("User", email):
+			frappe.delete_doc("User", email, force=1, ignore_permissions=True)
+		frappe.get_doc({
+			"doctype": "User", "email": email, "first_name": "ZZTEST NO POS", "user_type": "System User",
+			"send_welcome_email": 0, "enabled": 1, "roles": [{"role": "Stock User"}],
+		}).insert(ignore_permissions=True)
+		users[NO_POS] = email
+		ANY_POS, SALE = set(ROLES), {"POS CASHIER", "POS MANAGER"}
+		gate_cases = [
+			("get_pos_config", P.get_pos_config, (), ANY_POS),
+			("get_menu_items", P.get_menu_items, (), ANY_POS),
+			("get_status_board", P.get_status_board, (), ANY_POS),
+			("get_status_board_orders", get_status_board_orders, (), ANY_POS),
+			("get_buzzers", P.get_buzzers, (), SALE),
+			("search_customers", P.search_customers, ("ZZTEST-KHONG-CO",), SALE),
+			("get_customer_loyalty", P.get_customer_loyalty, ("ZZTEST-KHONG-CO",), SALE),
+			("create_customer", P.create_customer, ("",), SALE),
+			("preview_pricing", P.preview_pricing, ([],), SALE),
+		]
+		for role, u in users.items():
+			frappe.set_user(u)
+			try:
+				for name, fn, args, allowed in gate_cases:
+					err, msg = call(fn, *args)
+					blocked = err == "PermissionError" and (SALE_MSG in msg or "chưa được gán role POS" in msg)
+					want = role not in allowed
+					ok(blocked == want, f"{role} gọi {name} -> {'bị chặn' if want else 'qua cổng role'} ({err}: {msg[:60]})")
 			finally:
 				frappe.set_user("Administrator")
 	finally:

@@ -346,14 +346,14 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 
 | Hàm | Đề xuất role |
 |-----|--------------|
-| `pos_api.get_pos_config` | KITCHEN, CASHIER, MANAGER. 2026-12-10 (A2h): `branch_name` khác chi nhánh của người gọi → PermissionError (SM / Administrator không giới hạn) |
-| `pos_api.get_menu_items` | KITCHEN, CASHIER, MANAGER |
-| `pos_api.get_buzzers` | CASHIER, MANAGER. 2026-12-10 (A2h): `branch_name` khác chi nhánh của người gọi → PermissionError |
-| `pos_api.search_customers` | CASHIER, MANAGER |
-| `pos_api.get_customer_loyalty` | CASHIER, MANAGER |
-| `pos_api.create_customer` | CASHIER, MANAGER |
+| `pos_api.get_pos_config` | **ĐÃ LÀM** (2026-12-23, M1): `_require_pos_role` — KITCHEN, CASHIER, MANAGER. 2026-12-10 (A2h): `branch_name` khác chi nhánh của người gọi → PermissionError (SM / Administrator không giới hạn) |
+| `pos_api.get_menu_items` | **ĐÃ LÀM** (2026-12-23, M1): `_require_pos_role` — KITCHEN, CASHIER, MANAGER |
+| `pos_api.get_buzzers` | **ĐÃ LÀM** (2026-12-23, M1): `_require_sale_role` — CASHIER, MANAGER. 2026-12-10 (A2h): `branch_name` khác chi nhánh của người gọi → PermissionError |
+| `pos_api.search_customers` | **ĐÃ LÀM** (2026-12-23, M1): `_require_sale_role` — CASHIER, MANAGER |
+| `pos_api.get_customer_loyalty` | **ĐÃ LÀM** (2026-12-23, M1): `_require_sale_role` — CASHIER, MANAGER |
+| `pos_api.create_customer` | **ĐÃ LÀM** (2026-12-23, M1): `_require_sale_role` — CASHIER, MANAGER |
 | `pos_api.create_draft_order` | **ĐÃ LÀM** (2026-11-17): `_require_sale_role` — CASHIER, MANAGER, System Manager, Administrator |
-| `pos_api.preview_pricing` | CASHIER, MANAGER |
+| `pos_api.preview_pricing` | **ĐÃ LÀM** (2026-12-23, M1): `_require_sale_role` — CASHIER, MANAGER |
 | `pos_api.get_orders` | **ĐÃ LÀM** (2026-11-20): `_require_sale_role`; `scope="history"` chỉ MANAGER (`_order_scope`) |
 | `pos_api.get_orders_summary` | **ĐÃ LÀM** (2026-11-20): như `get_orders`; `old_drafts` chỉ tính cho MANAGER |
 | `pos_api.get_order_detail` | **ĐÃ LÀM** (2026-12-07): `_require_pos_role` + phạm vi chi nhánh (§2f); trả cờ `can_cancel_draft`, `can_cancel_paid`, `resolve_outcomes` |
@@ -367,11 +367,11 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 | `pos_api.get_payment_alerts` | **ĐÃ LÀM** (2026-12-15): `_require_sale_role`; chỉ đơn do chính người gọi tạo, POS Profile của người gọi (`sepay.md` §3d) |
 | `customer_order_api.download_payment_qr` | Guest + token phiên (2026-12-15): chỉ đơn của phiên, URL ảnh do server ghép (`order-qr.md` §8) |
 | `pos_api.get_serve_queue` | **ĐÃ LÀM** (2026-11-23): `_require_sale_role`, lọc POS Profile của người gọi (§7b). `confirm_pickup` đã bỏ |
-| `pos_api.get_status_board` | KITCHEN, CASHIER, MANAGER |
+| `pos_api.get_status_board` | **ĐÃ LÀM** (2026-12-23, M1): `_require_pos_role` — KITCHEN, CASHIER, MANAGER |
 | `pos_api.get_kitchen_orders` | ĐÃ LÀM (§7) — lọc theo `KITCHEN_TABS_BY_ROLE` |
 | `pos_api.set_kitchen_status` | ĐÃ LÀM (§7) — theo `KITCHEN_TRANSITIONS_BY_ROLE`; đơn đã kết thúc → từ chối (2026-11-20); + phạm vi chi nhánh (2026-12-07) |
 | `pos_api.resolve_open_order` | **ĐÃ LÀM** (2026-11-20): `_require_sale_role` (§2d); đơn đã gộp chỉ manager. 2026-12-07: bước theo trạng thái, thu ngân chỉ ca mình, phạm vi chi nhánh (§2f) |
-| `pos_invoice_hooks.get_status_board_orders` | KITCHEN, CASHIER, MANAGER |
+| `pos_invoice_hooks.get_status_board_orders` | **ĐÃ LÀM** (2026-12-23, M1): `_require_pos_role` — KITCHEN, CASHIER, MANAGER |
 | `sepay.generate_qr_for_invoice` | **Không còn whitelisted** (2026-12-07) — chỉ gọi nội bộ từ `pos_api.generate_qr` / `customer_order_api` |
 | `sepay.sepay_webhook` | Guest (giữ) — xác thực chữ ký **HMAC-SHA256** (`X-SePay-Signature` / `X-SePay-Timestamp`, secret `Branch.sepay_webhook_secret`, từ 0.2.0; `sepay.md` §1) |
 | `customer_display_api.*` | **ĐÃ LÀM** (2026-11-24): `_require_sale_role`, chỉ trạng thái của chính user + POS Profile của người gọi (`customer_display.md`) |
@@ -381,10 +381,10 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
 `get_pos_config` được gọi lúc tải mọi màn /pos kể cả Kitchen, nên phải cho KITCHEN.
 
 **Rủi ro đã biết — "không làm đợt này" (chủ dự án quyết định 2026-12-10, sau test "phá" `selfcheck/chaos_*.py`):**
-- **M1 — cổng role của API:** các hàm còn ghi "đề xuất" ở bảng trên (`get_pos_config`, `get_menu_items`, `get_buzzers`, `search_customers`,
-  `get_customer_loyalty`, `create_customer`, `preview_pricing`, `get_status_board`, `pos_invoice_hooks.get_status_board_orders`) gọi được bởi MỌI
-  user đăng nhập, kể cả Website User / nhân viên không có role POS; `get_status_board*` trả đơn đã thanh toán mọi chi nhánh kèm tên khách.
-  `chaos_perms` D19 ghi INFO.
+- **M1 — cổng role của API: ĐÃ LÀM 2026-12-23.** 9 hàm (`get_pos_config`, `get_menu_items`, `get_buzzers`, `search_customers`, `get_customer_loyalty`,
+  `create_customer`, `preview_pricing`, `get_status_board`, `pos_invoice_hooks.get_status_board_orders`) trước đây gọi được bởi mọi user đăng nhập; nay kiểm
+  role như bảng trên. Web khách `/order` chạy dưới Guest nên gọi lõi nội bộ `pos_api._create_customer` (không whitelisted), không gọi `create_customer`.
+  Còn lại: `get_status_board*` vẫn trả đơn mọi chi nhánh cho role POS (frontend không dùng). Kiểm: `kitchen_desk_check` mục 5, `chaos_perms` D19.
 - **M2 — đơn trùng ở /order:** bấm đúp / gửi lại song song cùng phiên tạo nhiều đơn nháp (vượt `MAX_OPEN_DRAFTS` khi song song). `chaos_qr` B9 ghi INFO.
 - **H2 — tạo POS Invoice ngoài API MYPOS:** thu ngân (có Create / Submit POS Invoice) tạo + submit đơn qua REST với giá tùy ý. Đường thu tiền của MYPOS
   (`pay_cash`, webhook) đã kiểm giá (Q9) nhưng submit thẳng qua REST thì không. `chaos_perms` D20f ghi INFO.

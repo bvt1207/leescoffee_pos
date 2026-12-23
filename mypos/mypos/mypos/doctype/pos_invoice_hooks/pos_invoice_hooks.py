@@ -299,7 +299,11 @@ def validate(doc, method=None):
 def get_status_board_orders():
     """
     Lấy danh sách POS Invoice đã submit, Paid và có trạng thái pha chế.
+    Chỉ user có role POS (2026-12-23, M1); pos_api.get_status_board đi qua cùng kiểm tra này.
     """
+    from mypos.mypos.api.pos_api import _pos_roles, _require_pos_role
+
+    _require_pos_role(_pos_roles())
     invoices = frappe.get_all(
         "POS Invoice",
         filters={

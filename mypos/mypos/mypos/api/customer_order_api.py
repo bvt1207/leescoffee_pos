@@ -647,7 +647,7 @@ def login(qr_token, mobile, customer_name):
 	customer = _find_customer(mobile_n)
 	if not customer:
 		_rate("new_customer_ip", ip)
-		customer = P.create_customer(name, mobile_n)["name"]
+		customer = P._create_customer(name, mobile_n)["name"]
 
 	token, exp = _issue_session(customer, qr.name, qr.branch, name)
 	return {

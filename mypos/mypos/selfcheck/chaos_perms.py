@@ -112,15 +112,12 @@ def check_chaos_perms():
 		for cmd, _a, _al in ENDPOINTS:
 			short = cmd.rsplit(".", 1)[-1]
 			print("   " + short[:29].ljust(30) + "".join(matrix[(short, r)].ljust(7) for r in ROLES))
-		# M1 (cổng role của API) — chủ dự án chọn "không làm đợt này" (2026-12-10): ô lệch chỉ ghi INFO, xem docs/rules/roles.md (Rủi ro đã biết).
-		for w in wrong:
-			c.note(f"D19 [không làm đợt này — M1] {w.split(':')[0]}", w.split(":", 1)[1].strip())
-		c.note("D19", f"ma trận: {len(ENDPOINTS) * len(ROLES) - len(wrong)}/{len(ENDPOINTS) * len(ROLES)} ô khớp bảng quyền đề xuất "
-			f"({len(wrong)} ô lệch — không làm đợt này, M1)")
-		leak, e = c.call_api("WEB", api + "pos_api.search_customers", {"query": "0"})
-		c.note(f"D19b [không làm đợt này — M1]", f"Website User gọi search_customers: {('trả ' + str(len(leak)) + ' khách') if leak is not None else err_text(e)}")
-		leak, e = c.call_api("WEB", "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.get_status_board_orders", {})
-		c.note(f"D19c [không làm đợt này — M1]", f"Website User gọi get_status_board_orders: {('trả ' + str(len(leak)) + ' đơn') if leak is not None else err_text(e)}")
+		# M1 (cổng role của API) — đã làm 2026-12-23 (docs/rules/roles.md §8): mọi ô phải khớp bảng quyền.
+		c.ok(f"D19 ma trận {len(ENDPOINTS)} endpoint x {len(ROLES)} vai trò khớp bảng quyền", not wrong, "; ".join(wrong)[:1500])
+		_r, e = c.call_api("WEB", api + "pos_api.search_customers", {"query": "0"})
+		c.ok("D19b Website User gọi search_customers -> bị chặn", isinstance(e, frappe.PermissionError), err_text(e))
+		_r, e = c.call_api("WEB", "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.get_status_board_orders", {})
+		c.ok("D19c Website User gọi get_status_board_orders -> bị chặn", isinstance(e, frappe.PermissionError), err_text(e))
 
 		print("== D20. Sửa thẳng qua REST (frappe.client.*) dưới quyền thu ngân ==")
 		base_total = flt(frappe.db.get_value("POS Invoice", draft_a, "grand_total"))

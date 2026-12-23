@@ -728,6 +728,7 @@ def _apply_points_row(invoice, amount, loyalty_program, default_cost_center=None
 def get_pos_config(branch_name=None):
 	"""Thông tin cấu hình cho giao diện: thương hiệu, POS Profile, phương thức thanh toán, quyền."""
 	roles = _pos_roles()
+	_require_pos_role(roles)
 	# User chỉ có POS KITCHEN phải thuộc Applicable for Users của POS Profile (D1, 2026-11-25): báo lỗi rõ ràng.
 	kitchen_only = roles["kitchen"] and not roles["cashier"] and not roles["manager"]
 	_require_own_branch(branch_name)
@@ -786,8 +787,9 @@ def get_menu_items(price_list=None):
 	"""
 	from ..doctype.mypos_menu.mypos_menu import MYPOSMenu
 
+	roles = _pos_roles()
+	_require_pos_role(roles)
 	if not price_list:
-		roles = _pos_roles()
 		kitchen_only = roles["kitchen"] and not roles["cashier"] and not roles["manager"]
 		profile = _get_pos_profile(require_membership=kitchen_only)
 		price_list = profile.get("selling_price_list")
@@ -805,6 +807,7 @@ def get_buzzers(branch_name=None):
 	"""Danh sách thẻ bàn kèm trạng thái thực tế cho popup chọn thẻ.
 
 	status trả về tính theo đơn còn giữ ("Đang dùng" / "Sẵn sàng"), không theo field status lưu trên thẻ."""
+	_require_sale_role()
 	_require_own_branch(branch_name)
 	profile = _get_pos_profile(branch_name)
 	branch = getattr(profile, "branch", None)
@@ -830,6 +833,7 @@ def get_buzzers(branch_name=None):
 
 @frappe.whitelist()
 def search_customers(query=None, limit=8):
+	_require_sale_role()
 	query = str(query or "").strip()
 	if not query:
 		return []
@@ -871,6 +875,7 @@ def get_customer_loyalty(customer, order_total=0):
 
 	Khách vãng lai của POS Profile hoặc chưa có chương trình -> {"enrolled": False}.
 	"""
+	_require_sale_role()
 	profile = _get_pos_profile()
 	info = _loyalty_info(customer, profile.company, order_total, get_walk_in_customer(profile))
 	if not info:
@@ -880,6 +885,13 @@ def get_customer_loyalty(customer, order_total=0):
 
 @frappe.whitelist()
 def create_customer(customer_name, mobile_no=None):
+	"""Tạo khách từ màn POS (thu ngân / quản lý)."""
+	_require_sale_role()
+	return _create_customer(customer_name, mobile_no)
+
+
+def _create_customer(customer_name, mobile_no=None):
+	"""Lõi tạo khách, KHÔNG kiểm role: chỉ gọi nội bộ (create_customer; customer_order_api.login chạy dưới Guest)."""
 	customer_name = str(customer_name or "").strip()
 	mobile_no = "".join(ch for ch in str(mobile_no or "") if ch.isdigit() or ch == "+")
 
@@ -1031,6 +1043,7 @@ def preview_pricing(items, customer=None, price_list=None, redeem_points=0, disp
 	cờ quà tặng) cùng các tổng và mức đổi điểm tối đa theo tổng sau luật.
 	display=1 (màn POS): lưu kết quả đã tính cho màn khách (customer_display_api.touch_cart), không thêm request.
 	"""
+	_require_sale_role()
 	rows = _normalize_items(items)
 	if not rows:
 		frappe.throw(_("Chưa chọn món nào để tạo đơn."))
