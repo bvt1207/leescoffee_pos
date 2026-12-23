@@ -102,6 +102,61 @@ def check_order_qr_url():
 			frappe.db.commit()
 		c.ok("U7 lưu mã QR -> order_url cập nhật theo địa chỉ mới (không :8002)", frappe.db.get_value("MYPOS Order QR", A["qr_name"], "order_url")
 			== f"https://{NGROK}/order/{tok}", frappe.db.get_value("MYPOS Order QR", A["qr_name"], "order_url"))
+
+		# U8 giới hạn theo IP của /order đọc site_config (mặc định + cấu hình); U9 mã build ?v= (2026-12-23)
+		from mypos.asset_version import asset_version
+		from mypos.mypos.api import customer_order_api as C
+
+		DEFAULTS = {"new_customer_ip": (3, 3600), "login_ip": (10, 600), "order_ip": (20, 600)}
+		c.ok("U8 đúng 3 giới hạn đổi được qua site_config", set(C.IP_LIMIT_CONF) == set(DEFAULTS), str(C.IP_LIMIT_CONF))
+		saved = {key: conf[key] for key in C.IP_LIMIT_CONF.values() if key in conf}
+		ip = "zztest-" + frappe.generate_hash(length=10)
+
+		def allowed(bucket, tries):
+			"""Số lần _rate cho qua trước khi báo quá giới hạn (bộ đếm Redis thật, IP giả)."""
+			frappe.cache.delete_keys(f"mypos_rl:{bucket}:{ip}")
+			for i in range(tries):
+				try:
+					C._rate(bucket, ip)
+				except frappe.RateLimitExceededError:
+					frappe.clear_messages()
+					return i
+			return tries
+
+		try:
+			for key in C.IP_LIMIT_CONF.values():
+				conf.pop(key, None)
+			for bucket, (limit, seconds) in DEFAULTS.items():
+				key = C.IP_LIMIT_CONF[bucket]
+				got = []
+				for value in (None, 0, -5, "abc"):
+					conf[key] = value
+					got.append(C._limit_of(bucket))
+				conf.pop(key, None)
+				got.append(C._limit_of(bucket))
+				c.ok(f"U8 {bucket}: không cấu hình / trống / 0 / âm / chữ -> mặc định {limit} lần / {seconds} giây",
+					set(got) == {(limit, seconds)}, str(got))
+				n = allowed(bucket, limit + 2)
+				c.ok(f"U8 {bucket}: mặc định cho qua đúng {limit} lần rồi chặn", n == limit, str(n))
+				for value in (limit + 5, str(limit + 5)):
+					conf[key] = value
+					c.ok(f"U8 {bucket}: {key} = {value!r} -> {limit + 5} lần, khoảng thời gian giữ nguyên",
+						C._limit_of(bucket) == (limit + 5, seconds), str(C._limit_of(bucket)))
+				n = allowed(bucket, limit + 7)
+				c.ok(f"U8 {bucket}: cấu hình {limit + 5} -> cho qua đúng {limit + 5} lần rồi chặn", n == limit + 5, str(n))
+				c.ok(f"U8 {bucket}: không ảnh hưởng giới hạn khác", all(C._limit_of(b) == v for b, v in C.RATE_LIMITS.items() if b != bucket))
+				conf.pop(key, None)
+		finally:
+			frappe.cache.delete_keys("mypos_rl:*" + ip)
+			for key in C.IP_LIMIT_CONF.values():
+				conf.pop(key, None)
+			conf.update(saved)
+		for bundle, page in (("pos", "pos.html"), ("order", "mypos_order.html")):
+			v = asset_version(bundle)
+			with open(frappe.get_app_path("mypos", "www", page), encoding="utf-8") as f:
+				html = f.read()
+			c.ok(f"U9 {page}: JS + CSS có ?v=<mã build>, mã ổn định", v and v == asset_version(bundle)
+				and all(f"{bundle}.{ext}?v={{{{ asset_version }}}}" in html for ext in ("js", "css")), v)
 	except Exception as ex:  # noqa: BLE001
 		if str(ex).startswith("SKIP"):
 			print(ex)

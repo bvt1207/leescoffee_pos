@@ -87,6 +87,8 @@
   và 5/10 phút/SĐT; tạo khách mới 3/giờ/IP; tạo đơn 6/10 phút/phiên + 20/10 phút/IP; sinh QR 20/10 phút/phiên;
   đọc 120/phút/phiên; `get_my_orders` thêm 60/phút/SĐT (`orders_mobile`, SĐT của Customer) + 300/phút/IP
   (`orders_ip`, rộng vì nhiều khách chung wifi quán). Tối đa `MAX_OPEN_DRAFTS = 2` đơn chờ thanh toán còn hạn mỗi phiên; ≤ 30 dòng, qty 1–20.
+- **Đổi 3 giới hạn theo IP qua site_config** (2026-12-23, `IP_LIMIT_CONF`; chỉ đổi số lần, trống / sai / ≤ 0 → mặc định): `mypos_login_ip_limit` (10 / 10 phút),
+  `mypos_order_ip_limit` (20 / 10 phút), `mypos_new_customer_ip_limit` (3 / giờ). Dùng khi mọi khách chung một IP (tunnel); giới hạn theo SĐT / phiên không đổi.
 - **Chống dò**: token QR 144 bit; lỗi QR sai/tắt dùng chung một thông báo.
 - **Webhook SePay** (2026-11-28): chỉ nhận chữ ký **HMAC-SHA256** (`X-SePay-Signature` + `X-SePay-Timestamp`) bằng
   `Branch.sepay_webhook_secret` của chi nhánh của đơn; chi tiết `sepay.md` §1. `_require_sepay` (/order) đòi Branch có secret.

@@ -9,7 +9,7 @@
 		<meta name="theme-color" content="#ffffff" />
 		<title>{{ title }}</title>
 		<meta name="csrf-token" content="{{ csrf_token }}" />
-		<link rel="stylesheet" href="/assets/mypos/order/order.css" />
+		<link rel="stylesheet" href="/assets/mypos/order/order.css?v={{ asset_version }}" />
 	</head>
 	<body>
 		<div id="root"></div>
@@ -18,6 +18,6 @@
 				apiBase: "/api/method/mypos.mypos.api.customer_order_api",
 			};
 		</script>
-		<script type="module" src="/assets/mypos/order/order.js"></script>
+		<script type="module" src="/assets/mypos/order/order.js?v={{ asset_version }}"></script>
 	</body>
 </html>

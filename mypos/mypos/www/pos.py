@@ -2,6 +2,8 @@ import frappe
 from frappe import _
 from frappe.sessions import get_csrf_token
 
+from mypos.asset_version import asset_version
+
 # Trang POS chứa CSRF token theo session -> không được cache lại.
 no_cache = 1
 
@@ -24,6 +26,7 @@ def get_context(context):
 
 	# Tiêu đề trang: tên thương hiệu lấy từ API, ở đây chỉ dùng nhãn chung.
 	context.title = "POS"
+	context.asset_version = asset_version("pos")
 	context.csrf_token = get_csrf_token()
 	# Realtime (socket.io của Frappe) cho màn khách /pos/customer: namespace = tên site.
 	# dev_server (bench start) -> socket ở cổng riêng socketio_port; production (nginx) -> cùng origin.

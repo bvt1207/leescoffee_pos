@@ -8,7 +8,7 @@
 		/>
 		<title>{{ title }}</title>
 		<meta name="csrf-token" content="{{ csrf_token }}" />
-		<link rel="stylesheet" href="/assets/mypos/pos/pos.css" />
+		<link rel="stylesheet" href="/assets/mypos/pos/pos.css?v={{ asset_version }}" />
 	</head>
 	<body>
 		<!-- Điểm mount React app (mypos/pos) -->
@@ -25,6 +25,6 @@
 				},
 			};
 		</script>
-		<script type="module" src="/assets/mypos/pos/pos.js"></script>
+		<script type="module" src="/assets/mypos/pos/pos.js?v={{ asset_version }}"></script>
 	</body>
 </html>

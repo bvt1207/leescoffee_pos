@@ -65,6 +65,14 @@ RATE_LIMITS = {
 	"orders_ip": (300, 60),
 }
 
+# bucket theo IP -> khóa site_config ghi đè SỐ LẦN (2026-12-23), khoảng thời gian giữ nguyên: site sau tunnel / proxy mà mọi
+# khách chung một IP. Không đặt khóa -> mặc định ở RATE_LIMITS.
+IP_LIMIT_CONF = {
+	"new_customer_ip": "mypos_new_customer_ip_limit",
+	"login_ip": "mypos_login_ip_limit",
+	"order_ip": "mypos_order_ip_limit",
+}
+
 QR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 # --- Trạng thái đơn hiển thị cho khách (2026-11-20) -------------------------------------------------
 # custom_kitchen_status (nội bộ, kitchen_status.py) -> stage + stage_label (+ stage_message) cho khách.
@@ -127,9 +135,19 @@ def _ip():
 	return getattr(frappe.local, "request_ip", None) or "local"
 
 
+def _limit_of(bucket):
+	"""(số lần, giây) của bucket; bucket trong IP_LIMIT_CONF đọc site_config, giá trị trống / sai / <= 0 -> mặc định."""
+	limit, seconds = RATE_LIMITS[bucket]
+	if bucket in IP_LIMIT_CONF:
+		configured = cint(frappe.conf.get(IP_LIMIT_CONF[bucket]))
+		if configured > 0:
+			limit = configured
+	return limit, seconds
+
+
 def _rate(bucket, ident):
 	"""Bộ đếm cửa sổ cố định trong Redis; vượt ngưỡng -> lỗi chung."""
-	limit, seconds = RATE_LIMITS[bucket]
+	limit, seconds = _limit_of(bucket)
 	key = frappe.cache.make_key(f"mypos_rl:{bucket}:{ident}")
 	count = frappe.cache.incr(key)
 	if count == 1:

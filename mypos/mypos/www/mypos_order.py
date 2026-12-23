@@ -1,6 +1,8 @@
 import frappe
 from frappe.sessions import get_csrf_token
 
+from mypos.asset_version import asset_version
+
 # Trang đặt món QR của khách: không cache (token phiên + trạng thái đơn đổi liên tục).
 no_cache = 1
 
@@ -15,5 +17,6 @@ def get_context(context):
 	frappe.local.no_cache = True
 	context.no_cache = 1
 	context.title = "Đặt món"
+	context.asset_version = asset_version("order")
 	# Chỉ cần khi trình duyệt đang có phiên đăng nhập Desk (CSRF áp cho user không phải Guest).
 	context.csrf_token = get_csrf_token() if frappe.session.user != "Guest" else ""
