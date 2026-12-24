@@ -1,4 +1,8 @@
 import type {
+	CancelOptions,
+	CancelPreparedResult,
+	RecreateData,
+	RecreateResult,
 	CartOption,
 	CreatedOrder,
 	CustomerOption,
@@ -153,6 +157,8 @@ export const api = {
 		redeem_points?: number;
 		/** 1 = lưu kết quả cho màn khách (/pos/customer), không thêm request. */
 		display?: number;
+		/** Đơn "Đã làm" đang được tạo lại từ giỏ này. */
+		recreate_of?: string;
 	}) => call<PricingPreview>("preview_pricing", p),
 	getCustomerLoyalty: (customer: string, order_total = 0) =>
 		call<LoyaltyInfo>("get_customer_loyalty", { customer, order_total }),
@@ -160,7 +166,7 @@ export const api = {
 	getOrdersSummary: (query: OrdersQuery = {}) => call<OrdersSummary>("get_orders_summary", { ...query }),
 	/** Orders, Ca hiện tại: Draft + Đã thanh toán + bộ đếm trong MỘT request (thay 3 request). */
 	getOrdersShift: (limit: number) =>
-		call<{ drafts: OrderSummary[]; paid: OrderSummary[]; returns?: OrderSummary[]; summary: OrdersSummary }>("get_orders_shift", { limit }),
+		call<{ drafts: OrderSummary[]; paid: OrderSummary[]; returns?: OrderSummary[]; cancelled?: OrderSummary[]; summary: OrdersSummary }>("get_orders_shift", { limit }),
 	/** Phiên bản thay đổi của POS Profile (server chỉ đọc Redis) — lib/changes.ts. */
 	getPosChanges: (signal?: AbortSignal) =>
 		call<{ profile: string; v: string }>("get_pos_changes", {}, { signal }),
@@ -190,6 +196,32 @@ export const api = {
 			"cancel_paid_order",
 			{ invoice_name, reason, note }
 		),
+	/** Hủy đơn "Đã làm" (2026-12-25): món đã pha ghi hao hụt; server khóa đơn, kiểm lại trạng thái + quyền. */
+	getCancelOptions: (invoice_name: string) => call<CancelOptions>("get_cancel_options", { invoice_name }),
+	cancelPreparedOrder: (p: {
+		invoice_name: string;
+		reason: string;
+		note?: string;
+		lines: Array<{ row: string; restock: 0 | 1 }>;
+		refund_confirmed: 0 | 1;
+	}) => call<CancelPreparedResult>("cancel_prepared_order", p),
+	getRecreateData: (invoice_name: string, lines: Array<{ row: string; restock: 0 | 1 }>) =>
+		call<RecreateData>("get_recreate_data", { invoice_name, lines }),
+	/** Hủy đơn "Đã làm" + tạo và thanh toán đơn thay trong một giao dịch. expected_difference = số chênh thu ngân đã xác nhận. */
+	recreatePreparedOrder: (p: {
+		invoice_name: string;
+		reason: string;
+		note: string;
+		lines: Array<{ row: string; restock: 0 | 1 }>;
+		items: Array<{ item_code: string; qty: number; options?: CartOption[] }>;
+		order_type: string;
+		customer_name?: string;
+		price_list: string;
+		order_note?: string;
+		buzzer?: string;
+		redeem_points?: number;
+		expected_difference: number;
+	}) => call<RecreateResult>("recreate_prepared_order", p),
 	// Trả đơn (quản lý). Server là nguồn quyết định: dòng trả được, số tiền hoàn, chặn khi không đủ điều kiện.
 	getReturnOptions: (invoice_name: string) =>
 		call<ReturnOptions>("get_return_options", { invoice_name }, { base: RETURN_API_BASE }),

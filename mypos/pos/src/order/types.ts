@@ -123,6 +123,7 @@ export type Stage =
 	| "closed"
 	| "failed"
 	| "refunded"
+	| "cancelled"
 	| "review"
 	| "processing";
 

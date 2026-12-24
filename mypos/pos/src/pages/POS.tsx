@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import MenuGrid from "../components/MenuGrid";
+import ConfirmDifference from "../components/ConfirmDifference";
 import CartPanel from "../components/CartPanel";
 import CustomerPicker from "../components/CustomerPicker";
 import BuzzerPicker from "../components/BuzzerPicker";
 import { api } from "../lib/api";
+import { shortOrderNo } from "../lib/format";
 import { usePosRefresh } from "../lib/changes";
 import { SERVE_POLL_MS } from "../lib/serve";
 import { useStock } from "../store/stock";
 import { missingRequired } from "../lib/options";
 import { usePos } from "../lib/pos-context";
-import { useCart, cartCount } from "../store/cart";
+import { useCart, cartCount, formatMoney } from "../store/cart";
+import { useRecreate } from "../store/recreate";
+import { pushToast } from "../store/toasts";
 import { useSearch } from "../store/search";
 import type { BuzzerOption, CustomerOption, LoyaltyInfo, OrderType, PricingPreview } from "../types";
 
@@ -27,13 +31,17 @@ export default function POS() {
 	const redeemPoints = useCart((state) => state.redeemPoints);
 	const setRedeemPoints = useCart((state) => state.setRedeemPoints);
 
-	const [orderType, setOrderType] = useState<OrderType>("Take Away");
-	const [customer, setCustomer] = useState<CustomerOption | null>(null);
-	const [buzzer, setBuzzer] = useState<BuzzerOption | null>(null);
+	// Giỏ tạo lại đơn "Đã làm": món, khách, thẻ bàn lấy từ đơn cũ. Đơn cũ chỉ bị hủy khi bấm "Tạo lại đơn #..." (một giao dịch ở server).
+	const recreate = useRecreate((state) => state.pending);
+	const [orderType, setOrderType] = useState<OrderType>(recreate?.orderType ?? "Take Away");
+	const [customer, setCustomer] = useState<CustomerOption | null>(recreate?.customer ?? null);
+	const [buzzer, setBuzzer] = useState<BuzzerOption | null>(recreate?.buzzer ?? null);
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [modeOfPayment] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [formError, setFormError] = useState("");
+	// Số chênh (tiền mặt) đang chờ thu ngân xác nhận; null = không hỏi.
+	const [confirmDiff, setConfirmDiff] = useState<number | null>(null);
 	// POS Profile chưa cấu hình Khách vãng lai -> đơn không chọn khách bị server chặn (pos_profile_hooks).
 	const walkInMissing = config?.profile.walk_in_configured === false;
 	const [loyalty, setLoyalty] = useState<LoyaltyInfo | null>(null);
@@ -56,8 +64,11 @@ export default function POS() {
 		[menus]
 	);
 
-	// Đổi khách -> bỏ điểm đang chọn.
+	// Mở màn / đổi khách -> bỏ điểm đang chọn; riêng giỏ tạo lại đơn giữ điểm đã điền sẵn từ đơn cũ.
+	const pointsCustomer = useRef<string | null | undefined>(recreate ? customer?.name : null);
 	useEffect(() => {
+		if (pointsCustomer.current === customer?.name) return;
+		pointsCustomer.current = customer?.name;
 		setRedeemPoints(0);
 	}, [customer?.name, setRedeemPoints]);
 
@@ -100,7 +111,7 @@ export default function POS() {
 			return;
 		}
 		const items = JSON.parse(pricingKey) as typeof orderItems;
-		const base = { items, customer: customer?.name, price_list: priceList };
+		const base = { items, customer: customer?.name, price_list: priceList, recreate_of: recreate?.from };
 		let cancelled = false;
 		setPreviewLoading(true);
 		const timer = window.setTimeout(async () => {
@@ -139,7 +150,7 @@ export default function POS() {
 			cancelled = true;
 			window.clearTimeout(timer);
 		};
-	}, [pricingKey, customer?.name, redeemPoints, priceList, setRedeemPoints]);
+	}, [pricingKey, customer?.name, redeemPoints, priceList, setRedeemPoints, recreate?.from]);
 
 	// Giỏ về rỗng (xóa hết món) -> màn khách về màn chờ. Server chỉ áp khi màn khách đang hiện giỏ,
 	// nên ngay sau "Tạo đơn" (giỏ bị xóa) đơn vừa tạo vẫn hiện cho khách.
@@ -160,18 +171,71 @@ export default function POS() {
 	);
 
 	const selectedMode = modeOfPayment || usableModes[0]?.name || "";
-	const needBuzzer = orderType === "Dine In" && !buzzer;
+	const needBuzzer = orderType === "Dine In" && !buzzer && !recreate?.isQr;
 	const canSubmit =
-		!submitting && !loading && lines.length > 0 && !!priceList && !needBuzzer && !missingLine;
+		!submitting &&
+		!loading &&
+		lines.length > 0 &&
+		!!priceList &&
+		!needBuzzer &&
+		!missingLine &&
+		// Tạo lại đơn: phải biết số chênh của đúng giỏ đang hiện.
+		(!recreate || (!!preview?.recreate && !previewLoading));
 
 	const chooseDineIn = () => {
 		setOrderType("Dine In");
-		setPickerOpen(true);
+		if (!recreate?.isQr) setPickerOpen(true);
 	};
 
 	const chooseTakeAway = () => {
 		setOrderType("Take Away");
 		setBuzzer(null);
+	};
+
+	const resetOrder = () => {
+		clear();
+		setCustomer(null);
+		setBuzzer(null);
+	};
+
+	// "Thoát": bỏ giỏ tạo lại, đơn cũ không đổi (chưa có gì được ghi ở server).
+	const exitRecreate = () => {
+		const from = recreate?.from;
+		useRecreate.getState().clear();
+		resetOrder();
+		if (from) navigate(`/orders?order=${encodeURIComponent(from)}`);
+	};
+
+	const submitRecreate = async (difference: number) => {
+		if (!recreate || !priceList) return;
+		setSubmitting(true);
+		setFormError("");
+		try {
+			const res = await api.recreatePreparedOrder({
+				invoice_name: recreate.from,
+				reason: recreate.reason,
+				note: recreate.note,
+				lines: recreate.lines,
+				items: orderItems,
+				order_type: orderType,
+				customer_name: customer?.name,
+				price_list: priceList,
+				order_note: orderNote.trim() || undefined,
+				buzzer: orderType === "Dine In" ? buzzer?.name : undefined,
+				redeem_points: redeemPoints > 0 ? redeemPoints : undefined,
+				expected_difference: difference,
+			});
+			useRecreate.getState().clear();
+			resetOrder();
+			pushToast(`Đã tạo lại đơn ${shortOrderNo(res.recreated_from)} thành ${shortOrderNo(res.invoice_name)}`, { key: "recreated" });
+			navigate(`/orders?order=${encodeURIComponent(res.invoice_name)}`);
+		} catch (err) {
+			setFormError(err instanceof Error ? err.message : String(err));
+			void loadStock().catch(() => undefined);
+		} finally {
+			setConfirmDiff(null);
+			setSubmitting(false);
+		}
 	};
 
 	const createOrder = async () => {
@@ -196,6 +260,15 @@ export default function POS() {
 			return;
 		}
 
+		if (recreate) {
+			const difference = preview?.recreate?.difference;
+			if (difference === undefined) return;
+			setFormError("");
+			if (difference) setConfirmDiff(difference);
+			else await submitRecreate(0);
+			return;
+		}
+
 		setSubmitting(true);
 		setFormError("");
 		try {
@@ -210,9 +283,7 @@ export default function POS() {
 				redeem_points: redeemPoints > 0 ? redeemPoints : undefined,
 			});
 
-			clear();
-			setCustomer(null);
-			setBuzzer(null);
+			resetOrder();
 			navigate(`/orders?draft=${encodeURIComponent(result.invoice_name)}`);
 		} catch (err) {
 			setFormError(err instanceof Error ? err.message : String(err));
@@ -253,7 +324,7 @@ export default function POS() {
 						</button>
 					</div>
 
-					{orderType === "Dine In" ? (
+					{orderType === "Dine In" && !recreate?.isQr ? (
 						<button
 							type="button"
 							className="pos-buzzer-chosen"
@@ -263,7 +334,11 @@ export default function POS() {
 						</button>
 					) : null}
 
-					<CustomerPicker value={customer} onChange={setCustomer} />
+					{recreate?.isQr ? (
+						<div className="pos-buzzer-chosen">{customer?.customer_name || "Khách đặt qua QR"} · Đặt qua QR</div>
+					) : (
+						<CustomerPicker value={customer} onChange={setCustomer} />
+					)}
 					{walkInMissing && !customer ? (
 						<div className="pos-alert pos-alert--warn">
 							{WALK_IN_MISSING_TEXT} Có thể chọn khách có sẵn để tạo đơn.
@@ -278,7 +353,7 @@ export default function POS() {
 				</section>
 
 				<CartPanel
-					loyalty={loyalty}
+					loyalty={recreate?.isQr ? null : loyalty}
 					preview={preview}
 					previewError={previewError}
 					previewLoading={previewLoading}
@@ -299,22 +374,47 @@ export default function POS() {
 						</div>
 					) : null}
 
+					{preview?.recreate && preview.recreate.difference ? (
+						<div className="pos-cart__hint pos-recreate-diff">
+							{preview.recreate.difference > 0 ? "Thu thêm " : "Trả lại khách "}
+							<strong>{formatMoney(Math.abs(preview.recreate.difference), config?.profile.currency)}</strong> tiền mặt
+						</div>
+					) : null}
+
 					<div className="pos-create-bar">
-						<span className="pos-create-bar__count">{cartCount(lines)} món</span>
+						{recreate ? (
+							<button type="button" className="pos-btn" disabled={submitting} onClick={exitRecreate}>
+								Thoát
+							</button>
+						) : (
+							<span className="pos-create-bar__count">{cartCount(lines)} món</span>
+						)}
 						<button
 							type="button"
 							className="pos-btn pos-btn--primary pos-btn--block"
 							disabled={!canSubmit}
 							onClick={createOrder}
 						>
-							{submitting ? "Đang tạo…" : "Tạo đơn"}
+							{submitting ? "Đang tạo…" : recreate ? `Tạo lại đơn ${shortOrderNo(recreate.from)}` : "Tạo đơn"}
 						</button>
 					</div>
 				</CartPanel>
 			</aside>
 
+			{confirmDiff !== null && recreate ? (
+				<ConfirmDifference
+					from={recreate.from}
+					difference={confirmDiff}
+					currency={config?.profile.currency}
+					busy={submitting}
+					onConfirm={() => void submitRecreate(confirmDiff)}
+					onClose={() => setConfirmDiff(null)}
+				/>
+			) : null}
+
 			<BuzzerPicker
 				open={pickerOpen}
+				ownOrder={recreate?.from}
 				selected={buzzer?.name || null}
 				onClose={() => setPickerOpen(false)}
 				onPick={(b) => {

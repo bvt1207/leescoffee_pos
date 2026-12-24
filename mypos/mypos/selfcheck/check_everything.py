@@ -74,6 +74,8 @@ def check_everything(include_write=True, only=None):
 		("purchase_access_check", "check_purchase_access"),
 		# 2026-12-07: vòng đời đơn theo vai trò — pha chế, sửa tay, hủy nháp / đã thanh toán, trả hàng, chi nhánh (docs/rules/roles.md §2f)
 		("invoice_lifecycle_check", "check_invoice_lifecycle"),
+		# 2026-12-25: hủy đơn "Đã làm" — hao hụt nguyên liệu, hoàn kho món quầy, tạo lại đơn, đóng ca (docs/rules/cancel_prepared.md)
+		("cancel_prepared_check", "check_cancel_prepared"),
 		# 2026-12-15: chuyển khoản lệch / trùng chỉ gắn cờ "Cần xử lý" (thay payment_adjust_check, thu bù / hoàn đã gỡ; docs/rules/sepay.md §3d)
 		("payment_guard_check", "check_payment_guard"),
 		# 2026-12-15: đóng QR trên POS đồng bộ màn khách + báo thu ngân thanh toán trùng (docs/rules/customer_display.md §2)

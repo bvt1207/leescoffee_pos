@@ -107,7 +107,9 @@ Bán thẳng bằng Sales Invoice (`update_stock = 1`): tồn sổ đúng tức 
 - Giỏ chỉ giới hạn theo từng mã; hai đồ uống khác nhau cùng dùng hết một nguyên liệu → server chặn khi tạo đơn ("Hết: …").
 - [Inference] Deadlock với bút toán kho của ERPNext ít khả năng (cùng thứ tự khóa Bin); nếu có, người dùng thấy lỗi và thử lại.
 - [Unverified] Cột `item_code` của `POS Invoice Item` có index (giảm số dòng bị khóa chia sẻ khi chặn bán).
-- Số bundle là ước tính theo định mức; không trừ hao hụt.
+- Số bundle là ước tính theo định mức. Hao hụt chỉ ghi khi hủy đơn "Đã làm" (Stock Entry Material Issue, `cancel_prepared.md`).
+- **Hàng tặng không bị trừ kho khi đóng ca** (phát hiện 2026-12-25, có từ trước, chưa sửa): trong lúc ca mở quà đã trừ khả dụng, nhưng hóa đơn gộp của ERPNext
+  không còn dòng tặng nên sau đóng ca số khả dụng tăng lại. Đã thấy ở đơn bán thường có luật "mua 2 tặng 1" (`cancel_prepared_check` in WARN).
 
 ## 8. Trả đơn (0.5.0, `returns.md` §7)
 

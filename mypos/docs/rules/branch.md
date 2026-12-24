@@ -11,6 +11,7 @@
 | SePay | `sepay_enabled`, `sepay_webhook_secret` (Password, Secret HMAC webhook), `sepay_va_account`, `sepay_bank_code` |
 | Thương hiệu | `brand_name`, `brand_logo`, `brand_phone`, `brand_address` (`brand_banner` đã bỏ 2026-11-25, §4) |
 | Công ty | `company` (Link → Company, label "Công ty", không bắt buộc, `in_standard_filter`) |
+| Hao hụt | `waste_expense_account` (Link → Account, "Tài khoản hao hụt pha chế", 2026-12-25): bắt buộc khi hủy đơn "Đã làm" có nguyên liệu phải xuất (`cancel_prepared.md`) |
 
 - Không fallback sang bất kỳ DocType nào khác. Field rỗng → trả `""`.
 - Đọc bằng `branch.get("<field>")` để không lỗi nếu Custom Field chưa migrate.

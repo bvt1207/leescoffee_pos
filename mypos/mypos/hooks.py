@@ -63,7 +63,8 @@ doctype_js = {
 	# POS Closing Entry: thông báo tiếng Việt khi đóng ca gặp xung đột khóa (2026-12-10, roles.md §8 A5a).
 	"POS Closing Entry": "public/js/pos_closing_entry.js",
 }
-# doctype_list_js = {"doctype" : "public/js/doctype_list.js"}
+# POS Invoice: nhãn cam "Hủy sau pha chế" ở danh sách (2026-12-25); nhãn khác giữ của ERPNext.
+doctype_list_js = {"POS Invoice": "public/js/pos_invoice_list.js"}
 # doctype_kanban_js = {"doctype" : "public/js/doctype_kanban.js"}
 # doctype_tree_js = {"doctype" : "public/js/doctype_tree.js"}
 # doctype_calendar_js = {"doctype" : "public/js/doctype_calendar.js"}
@@ -194,6 +195,10 @@ doc_events = {
 		"before_cancel": "mypos.mypos.doctype.pos_invoice_hooks.pos_invoice_hooks.before_cancel",
 		# Phiên bản thay đổi theo POS Profile (Redis, sau commit) -> màn POS chỉ tải lại khi đổi (change_feed.py).
 		"on_change": "mypos.mypos.doctype.pos_invoice_hooks.change_feed.on_doc_change",
+	},
+	# 2026-12-25: hóa đơn gộp chỉ có chuyển khoản mà có tiền thối (đơn tạo lại thấp hơn đơn cũ) -> ghi sổ phần tiền mặt đã trả khách.
+	"Sales Invoice": {
+		"on_submit": "mypos.mypos.doctype.pos_invoice_hooks.order_waste.post_change_gl",
 	},
 	# Mở / đóng ca: chỉ ca của chính mình, MANAGER thao tác thay (pos_shift_hooks.py).
 	"POS Opening Entry": {

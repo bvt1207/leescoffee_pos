@@ -287,6 +287,9 @@ def validate(doc, method=None):
 
     # Chứng từ trả (is_return) chỉ tạo qua luồng trả đơn của mypos (2026-12-05, docs/rules/returns.md §5).
     guard_return(doc)
+    from .order_waste import guard_fields
+
+    guard_fields(doc)  # 2026-12-25: field hủy sau pha chế / "Tạo lại từ đơn" chỉ do server ghi
     from ..sepay.sepay import guard_payment_log
 
     guard_payment_log(doc)  # 2026-12-10: sepay_payment_log chỉ ghi qua API MYPOS

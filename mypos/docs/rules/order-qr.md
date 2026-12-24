@@ -24,6 +24,7 @@
    | Không thực hiện được | `failed` | Không thực hiện được | active trong `ACTIVE_PAID_HOURS` (24 giờ), sau đó history | "Quán không thể thực hiện đơn này, vui lòng liên hệ quầy để được hỗ trợ/hoàn tiền. Mã đơn: …" |
    | Giá trị lạ | `processing` | Đang xử lý | active trong 24 giờ | — |
    | Đơn Draft đã hủy (docstatus 2) | `expired` | Đã hủy / hết hạn | không liệt kê ở "Đơn của tôi"; chỉ `get_order` | — |
+   | Đơn hủy sau khi đã làm (docstatus 2 + `custom_cancelled_at`, 2026-12-25) | `cancelled` | Đã hủy | history | Hướng dẫn liên hệ quầy, không có lý do / nhân viên. Đơn được tạo lại tại quầy: nhãn "Đã thay bằng đơn #…", đơn mới hiện cùng danh sách (`cancel_prepared.md` §4) |
    Stage `review` và cờ `needs_review` đã bỏ (2026-11-23). Khách không nhận lý do nội bộ, tên nhân viên, `custom_cancel_reason`, `custom_late_payment*`;
    `kitchen_status` luôn rỗng. `MyOrdersPanel` hiện `stage_message` (`.qo-order__notice--failed`). Kiểm tra: `run_order_history_selftest` H11, H8c.
    Từ 2026-11-21 (ĐÃ TEST PASS trên bench DEV (`660693e` + `b918bb7`)): Branch có `brand_phone` → thông điệp `failed` thành "… Vui lòng liên hệ {brand_name hoặc 'quán'} qua

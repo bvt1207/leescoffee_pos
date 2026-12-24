@@ -113,7 +113,9 @@ Cần: một ca đang mở của POS Profile chi nhánh; `MYPOS Order QR` của 
 | R1c | Cashier | Trả đơn rồi bấm In → "Bỏ qua in" (hoặc tải lại trang trước khi in) → đóng ca | In lại từ chi tiết chứng từ được ("Đã in phiếu trả thành công"); đóng ca KHÔNG bị chặn (như hóa đơn thường) | |
 | R2 | Manager | Trả nốt 2 món | Tổng hoàn 90.000, "Đã trả toàn bộ", nút "Trả đơn" biến mất kèm lý do | |
 | R3 | Manager | Đơn có món pha chế "Chưa làm" → trả một món | Màn Pha chế / TV chỉ còn món chưa trả; trả hết → đơn rời màn Pha chế | |
-| R4 | Kitchen + Manager | Pha chế bấm "Đã làm" → Manager mở "Trả đơn" | Dòng pha chế mờ "Đã pha chế, không thể trả"; dòng không pha chế vẫn trả được | |
+| R4 | Kitchen + Manager | Pha chế bấm "Đã làm" → Manager mở chi tiết đơn; giao xong bấm "Đã hoàn thành" → mở lại | Cả hai lần không có nút "Trả đơn", không có dòng giải thích; "Đã làm" chỉ còn "Hủy đơn" | |
+| R4b | Cashier | Đơn "Đã làm" → "Hủy đơn" → lý do → "Tiếp tục tạo lại đơn" → "Thoát"; làm lại, bỏ một món → "Tạo lại đơn #…" | Thoát: đơn cũ còn nguyên. Lần hai: hỏi "Trả lại khách X tiền mặt", đơn mới "Đã thanh toán", đơn cũ "Đã hủy", hai đơn bấm qua lại được | |
+| R4c | Manager | Đơn "Đã làm" → "Hủy đơn" → "Hủy không tạo lại" | Phải tích "Đã hoàn … cho khách" mới hủy được; thu ngân không có nút này | |
 | R5 | Manager | Đơn gốc trả QR → trả đơn | Chứng từ trả chỉ một dòng tiền mặt âm | |
 | R6 | Kitchen; Cashier chi nhánh khác | Kitchen mở `/pos` (chỉ Pha chế); Cashier A gọi trả đơn của chi nhánh B | Kitchen không có nút "Trả đơn"; Cashier A bị từ chối "Không tìm thấy đơn" | |
 | R7 | System Manager | Desk → POS Invoice đã submit → menu Create | Không có "Return"; tạo POS Invoice trả qua REST / import → lỗi "Chứng từ trả hàng chỉ được tạo từ màn Đơn hàng…" | |

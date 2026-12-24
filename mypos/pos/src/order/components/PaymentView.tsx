@@ -77,7 +77,7 @@ export default function PaymentView({
 		return () => ctrl.abort();
 	}, [token, invoiceName, fail]);
 
-	const expired = order?.stage === "expired" || left === 0;
+	const expired = order?.stage === "expired" || order?.stage === "cancelled" || left === 0;
 	const paymentCode = qr?.payment_code || "";
 	// 2026-12-10: quán đã nhận chuyển khoản nhưng cần nhân viên kiểm tra -> ẩn QR, dừng chờ, không coi là "đã thanh toán".
 	const checking = order?.stage === "checking";
@@ -137,7 +137,7 @@ export default function PaymentView({
 				if (signal.aborted) return;
 				setOrder(o);
 				setError("");
-				if (o.stage !== "awaiting_payment" && o.stage !== "expired" && o.stage !== "checking" && !paidRef.current) {
+				if (o.stage !== "awaiting_payment" && o.stage !== "expired" && o.stage !== "cancelled" && o.stage !== "checking" && !paidRef.current) {
 					paidRef.current = true;
 					setPaidOrder(o);
 				}

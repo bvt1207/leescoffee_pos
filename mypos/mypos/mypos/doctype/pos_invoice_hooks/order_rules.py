@@ -9,6 +9,7 @@ Quyết định chủ dự án (2026-12-07):
 - Hủy nháp: người tạo đơn hoặc thu ngân của ca đang mở; nháp của ca cũ chỉ quản lý.
 - Hủy đơn đã thanh toán: chỉ POS MANAGER, bếp còn "Chưa làm", đơn thuộc ca đang mở, bắt buộc lý do. Administrator / System Manager bỏ qua
   điều kiện bếp + ca (vẫn bắt buộc lý do, ghi log). Accounts Manager không phải ngoại lệ. Còn lại dùng trả hàng.
+- Hủy đơn "Đã làm" (2026-12-25): luồng riêng order_waste.py — thu ngân của ca + quản lý chi nhánh, nguyên liệu đã pha ghi hao hụt.
 - Trả hàng: chỉ thu ngân của ca (chủ ca) và quản lý.
 - Kết thúc đơn dở: thu ngân chỉ đơn thuộc ca đang mở của chính mình; quản lý toàn chi nhánh (kể cả ca cũ).
   "Đã làm" -> Đã hoàn thành / Khách không nhận / Không thực hiện được; "Chưa làm" -> chỉ Không thực hiện được.
@@ -113,9 +114,12 @@ def paid_cancel_block(invoice):
 
 	if returns_of(invoice.name):
 		return _("Đơn {0} đã có chứng từ trả: không hủy được, dùng \"Trả đơn\" cho phần còn lại.").format(invoice.name)
+	kitchen = invoice.get("custom_kitchen_status") or KS_TODO
+	# 2026-12-25: đơn "Đã làm" chỉ hủy qua recreate_prepared_order / cancel_prepared_order (ghi hao hụt nguyên liệu), kể cả quản trị.
+	if kitchen == KS_PREPARED:
+		return _("Đơn {0} đang \"{1}\", không còn \"Chưa làm\": tải lại đơn rồi dùng \"Hủy đơn\" (ghi hao hụt).").format(invoice.name, kitchen)
 	if superuser:
 		return None
-	kitchen = invoice.get("custom_kitchen_status") or KS_TODO
 	if kitchen != KS_TODO:
 		return _("Đơn {0} đang \"{1}\": chỉ hủy được khi bếp còn \"Chưa làm\". Dùng \"Trả đơn\".").format(invoice.name, kitchen)
 	if not in_open_shift(invoice, open_shift(invoice.pos_profile)):

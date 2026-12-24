@@ -187,6 +187,8 @@ server throw, `get_order_detail` trả cờ cho giao diện). Kiểm tra: `selfc
 | Kết thúc đơn dở (`resolve_open_order`) | — | chỉ đơn của ca đang mở của chính mình | toàn chi nhánh, kể cả ca cũ | như MANAGER |
 | Hủy nháp (`cancel_draft_order`) | — | người tạo đơn / chủ ca đang mở; nháp ca cũ: chặn | được | được |
 | Hủy đơn đã thanh toán (`cancel_paid_order`) | — | chặn (dùng Trả đơn) | bếp "Chưa làm" + đơn của ca đang mở | bỏ qua điều kiện bếp + ca |
+| Đơn "Đã làm": hủy + tạo lại (`recreate_prepared_order`) | — | đơn trong ca đang mở của mình | ca đang mở của chi nhánh | ca đang mở |
+| Đơn "Đã làm": hủy không tạo lại (`cancel_prepared_order`) | — | chặn | ca đang mở, xác nhận đã hoàn tiền | bỏ qua điều kiện ca |
 | Trả hàng (`return_api`) | — | chỉ chủ ca của đơn | được | được |
 | Đơn khác chi nhánh (mọi API trên + `pay_cash`, `generate_qr`, `get_order_detail`) | chặn | chặn | chặn | được |
 
@@ -201,6 +203,8 @@ server throw, `get_order_detail` trả cờ cho giao diện). Kiểm tra: `selfc
   thêm "Nhập sai đơn đã thanh toán"; "Khác" bắt buộc ghi chú) → `custom_cancel_reason` = "Thủ công (đã thanh toán): …" + Comment (lý do, trạng thái
   pha chế, người, giờ). Hook `before_cancel` (`order_cancel.guard_paid_cancel`) chặn mọi đường hủy khác (nút Cancel Desk, REST) cho MỌI user — chỉ
   code server đặt được `doc.flags.mypos_cancel_reason`. Đơn chuyển khoản: hủy được, hoàn tiền làm tay (giữ "chỉ hoàn tiền mặt" cho trả hàng).
+- **Đơn "Đã làm" (2026-12-25)**: không hủy bằng `cancel_paid_order` nữa, kể cả System Manager / Administrator; thu ngân chỉ hủy kèm tạo lại đơn
+  (`recreate_prepared_order`), quản lý có thêm "Hủy không tạo lại" (`cancel_prepared_order`); nguyên liệu đã pha ghi hao hụt (`cancel_prepared.md`).
 - **Kho / thanh toán khi hủy** (đã kiểm L6, chạy thật): POS Invoice chưa gộp không ghi sổ kho / sổ cái; tồn khả dụng MYPOS chỉ tính đơn docstatus 0/1
   → hủy là tồn trở lại; đóng ca (`pos_closing_entry.get_invoices`) không gom đơn đã hủy → tiền dự kiến không tính đơn hủy.
 - **Phạm vi chi nhánh**: `order_rules.require_scope` (POS Profile của người gọi, như `return_api._load`) trong `cancel_draft_order`, `cancel_paid_order`,
@@ -395,8 +399,8 @@ API hiện dùng `frappe.get_all` / `ignore_permissions=True` nên role chưa ch
   này). `chaos_branches` A5a vẫn FAIL có chủ đích (ghi nhận rủi ro).
 
 **Tồn đọng nghiệp vụ — pending (chủ dự án quyết định 2026-12-15):**
-- **Pha nhầm / khách không nhận:** Luồng xử lý khi pha nhầm / khách không nhận (hao hụt, hoàn tiền theo lý do, voucher đền bù): chưa làm, chờ khảo sát
-  nghiệp vụ. Hiện chỉ có kết thúc đơn "Khách không nhận" / "Không thực hiện được" (§2f) và trả đơn theo `returns.md`.
+- **Pha nhầm / khách không nhận:** ĐÃ LÀM 2026-12-25 cho đơn "Đã làm" (hủy + tạo lại trong một giao dịch, phiếu hao hụt — `cancel_prepared.md`).
+  Còn tồn đọng: voucher đền bù; ghi hao hụt khi kết thúc đơn "Khách không nhận" / "Không thực hiện được" không qua hủy đơn.
 - **Tồn kho topping / đường / đá:** không quản lý. Topping là phụ thu (dòng "Phụ thu tùy chọn món" trong Thuế và phụ phí, `options.md` §9), không trừ
   nguyên liệu topping; đường / đá trừ theo định mức cố định của Product Bundle, không theo mức chọn. Khảo sát + 2 phương án (Item topping / phiếu xuất
   kho theo ánh xạ) ghi ở `options.md` §9c; chưa làm vì cần nhiều nghiệp vụ và đổi code lớn.

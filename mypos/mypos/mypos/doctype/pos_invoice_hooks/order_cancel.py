@@ -61,7 +61,7 @@ SOURCE_MANUAL_PAID = "Thủ công (đã thanh toán)"
 CANCEL_REASON_FLAG = "mypos_cancel_reason"
 PAID_CANCEL_GUARD_MSG = _(
 	"Hủy đơn đã thanh toán chỉ làm bằng nút \"Hủy đơn đã thanh toán\" của MYPOS (bắt buộc lý do; quản lý: bếp còn \"Chưa làm\", "
-	"đơn của ca đang mở). Các trường hợp khác dùng \"Trả đơn\"."
+	"đơn của ca đang mở); đơn \"Đã làm\" dùng \"Hủy đơn\" ở màn Đơn hàng. Các trường hợp khác dùng \"Trả đơn\"."
 )
 
 
@@ -85,6 +85,9 @@ def guard_paid_cancel(doc):
 	if not text:
 		frappe.throw(PAID_CANCEL_GUARD_MSG, frappe.PermissionError)
 	doc.custom_cancel_reason = text
+	from .order_waste import apply_cancel_values
+
+	apply_cancel_values(doc)  # hủy đơn "Đã làm" (2026-12-25): lý do / người / giờ / cờ
 
 
 def log_paid_cancel(doc):

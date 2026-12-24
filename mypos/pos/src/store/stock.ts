@@ -7,15 +7,31 @@ import { pushToast } from "./toasts";
  * (phiên bản thay đổi + realtime + lưới an toàn). Giao diện chỉ chặn sớm; server (`create_draft_order`) kiểm lại và khóa Bin.
  */
 type StockState = {
+	/** Số server trả + phần `bonus`: mọi nơi hiển thị / giới hạn chỉ đọc khóa này. */
 	items: Record<string, StockInfo>;
+	base: Record<string, StockInfo>;
 	loaded: boolean;
 	set: (items: Record<string, StockInfo>) => void;
+	/** Món của đơn cũ sẽ hoàn kho khi tạo lại đơn (store/recreate.ts): cộng vào số còn bán được trong lúc giỏ đang mở. */
+	bonus: Record<string, number>;
+	setBonus: (bonus: Record<string, number>) => void;
 };
+
+function withBonus(base: Record<string, StockInfo>, bonus: Record<string, number>): Record<string, StockInfo> {
+	const items = { ...base };
+	for (const [code, qty] of Object.entries(bonus)) {
+		if (items[code]) items[code] = { ...items[code], qty: items[code].qty + qty };
+	}
+	return items;
+}
 
 export const useStock = create<StockState>((set) => ({
 	items: {},
+	base: {},
+	bonus: {},
 	loaded: false,
-	set: (items) => set({ items, loaded: true }),
+	set: (base) => set((s) => ({ base, items: withBonus(base, s.bonus), loaded: true })),
+	setBonus: (bonus) => set((s) => ({ bonus, items: withBonus(s.base, bonus) })),
 }));
 
 /** Giới hạn số lượng cho một mã bán; null = không giới hạn (món không quản lý tồn / cho phép âm / chưa nạp). */

@@ -341,6 +341,12 @@ export default function ReceiptModal({ order, kind = "customer", forced = false,
 											: paidRows.map((p) => modeLabel(p.mode_of_payment)).join(", ")}
 									</span>
 								</div>
+								{(order.change_amount ?? 0) > 0 ? (
+									<div className="pos-receipt__row">
+										<span>Đã trả lại tiền mặt</span>
+										<span>{formatMoney(order.change_amount ?? 0, "")}</span>
+									</div>
+								) : null}
 								{(order.returned_amount ?? 0) > 0 ? (
 									<div className="pos-receipt__row">
 										<span>Đã hoàn tiền ({order.return_state})</span>

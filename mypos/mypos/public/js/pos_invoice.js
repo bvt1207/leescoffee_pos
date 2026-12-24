@@ -4,6 +4,8 @@
 // Chốt chặn thật ở server; nút chỉ là giao diện.
 // - Đơn đã thanh toán (2026-12-07): nút "Hủy đơn đã thanh toán" -> pos_api.cancel_paid_order (POS MANAGER: bếp Chưa làm + ca đang mở;
 //   Administrator / System Manager: bỏ qua điều kiện, vẫn bắt buộc lý do). Nút "Cancel" chuẩn bị chặn ở server (before_cancel).
+// - Đơn "Đã làm" (2026-12-25): nút "Hủy không tạo lại" -> pos_api.cancel_prepared_order (món đã pha ghi hao hụt, docs/rules/cancel_prepared.md);
+//   hủy + tạo lại đơn làm ở màn Đơn hàng của MYPOS. Hai đơn liên kết hai chiều ở đầu form.
 (() => {
 	const MANAGER_ROLES = ["POS MANAGER", "System Manager", "Administrator"];
 	const SUPER_ROLES = ["System Manager", "Administrator"];
@@ -57,6 +59,112 @@
 		});
 		dialog.set_message(__("Đơn đã thu tiền sẽ bị hủy (hoàn tiền cho khách làm ngoài hệ thống). Thao tác được ghi lại."));
 		dialog.show();
+	}
+
+	// Hộp hủy đơn "Đã làm": cùng dữ liệu với màn POS (get_cancel_options); server kiểm lại mọi thứ.
+	async function cancelPrepared(frm) {
+		const doc = frm.doc;
+		const { message: opts } = await frappe.call({ method: API + "get_cancel_options", args: { invoice_name: doc.name } });
+		if (!opts) return;
+		const label = (l) => `${l.qty}× ${l.item_name}${l.size ? ` · ${l.size}` : ""}${l.is_free_item ? ` (${__("Tặng")})` : ""}`;
+		const prepared = opts.lines.filter((l) => l.kind === "prepared");
+		const counter = opts.lines.filter((l) => l.kind === "counter");
+		const fields = [];
+		if (prepared.length) {
+			const rows = prepared.map((l) => `<li>${frappe.utils.escape_html(label(l))}: ${__("Đã pha - không hoàn kho")}</li>`).join("");
+			fields.push({ fieldtype: "Section Break", label: __("Ghi hao hụt (đã pha)") }, { fieldtype: "HTML", options: `<ul>${rows}</ul>` });
+		}
+		if (counter.length) {
+			fields.push({ fieldtype: "Section Break", label: __("Hoàn kho") });
+			counter.forEach((l, i) =>
+				fields.push({
+					fieldname: `line_${i}`,
+					fieldtype: "Select",
+					label: label(l),
+					options: ["Hoàn kho", "Không hoàn"].join("\n"),
+					default: "Hoàn kho",
+					reqd: 1,
+				})
+			);
+		}
+		fields.push(
+			{ fieldtype: "Section Break" },
+			{ fieldname: "reason", fieldtype: "Select", label: __("Lý do hủy"), options: opts.reasons.join("\n"), reqd: 1 },
+			{ fieldname: "note", fieldtype: "Small Text", label: __("Ghi chú"), mandatory_depends_on: "eval:doc.reason=='Khác'" },
+			{
+				fieldname: "refund_confirmed",
+				fieldtype: "Check",
+				label:
+					opts.bank_amount > 0
+						? __("Đã hoàn {0} cho khách (chuyển khoản {1})", [
+								format_currency(opts.amount, opts.currency),
+								format_currency(opts.bank_amount, opts.currency),
+							])
+						: __("Đã hoàn {0} cho khách (tiền mặt)", [format_currency(opts.amount, opts.currency)]),
+				reqd: 1,
+			}
+		);
+		const dialog = new frappe.ui.Dialog({
+			title: __("Hủy không tạo lại đơn {0}", [doc.name]),
+			fields,
+			primary_action_label: __("Hủy đơn"),
+			primary_action(values) {
+				frappe.call({
+					method: API + "cancel_prepared_order",
+					args: {
+						invoice_name: doc.name,
+						reason: values.reason,
+						note: (values.note || "").trim(),
+						lines: counter.map((l, i) => ({ row: l.row, restock: values[`line_${i}`] === "Không hoàn" ? 0 : 1 })),
+						refund_confirmed: values.refund_confirmed ? 1 : 0,
+					},
+					freeze: true,
+					callback: (r) => {
+						dialog.hide();
+						frappe.msgprint((r.message && r.message.message) || __("Đã hủy đơn {0}.", [doc.name]));
+						frm.reload_doc();
+					},
+				});
+			},
+		});
+		dialog.show();
+	}
+
+	// Đơn hủy sau khi đã làm: lý do, người, giờ, phiếu hao hụt ở đầu form; đơn cũ và đơn tạo lại: link hai chiều.
+	function showCancelInfo(frm) {
+		const doc = frm.doc;
+		const esc = frappe.utils.escape_html;
+		if (doc.docstatus === 2 && doc.custom_cancelled_at) {
+			const parts = [
+				`${__("Lý do")}: <b>${esc(doc.custom_prepared_cancel_reason || "-")}</b>${doc.custom_cancel_note ? ` — ${esc(doc.custom_cancel_note)}` : ""}`,
+				`${__("Người hủy")}: ${esc(frappe.user.full_name(doc.custom_cancelled_by))}`,
+				`${__("Lúc")}: ${frappe.datetime.str_to_user(doc.custom_cancelled_at)}`,
+			];
+			if (doc.custom_waste_entry) {
+				parts.push(`${__("Phiếu hao hụt")}: ${frappe.utils.get_form_link("Stock Entry", doc.custom_waste_entry, true)}`);
+			}
+			frm.dashboard.add_comment(
+				`${doc.custom_prepared_cancel ? __("Hủy sau pha chế") : __("Đơn đã hủy")}. ${parts.join(" · ")}`,
+				"orange",
+				true
+			);
+		}
+		if (doc.custom_recreated_from) {
+			frm.dashboard.add_comment(
+				`${__("Tạo lại từ đơn")} ${frappe.utils.get_form_link("POS Invoice", doc.custom_recreated_from, true)}`,
+				"blue",
+				true
+			);
+		}
+		if (doc.docstatus === 2 && !doc.is_return) {
+			frappe.db
+				.get_list("POS Invoice", { filters: { custom_recreated_from: doc.name }, fields: ["name"], order_by: "docstatus asc, creation desc" })
+				.then((rows) => {
+					if (!rows.length || frm.doc.name !== doc.name) return;
+					const links = rows.map((r) => frappe.utils.get_form_link("POS Invoice", r.name, true)).join(", ");
+					frm.dashboard.add_comment(`${__("Đơn tạo lại")}: ${links}`, "blue", true);
+				});
+		}
 	}
 
 	function cancelDraft(frm) {
@@ -142,6 +250,7 @@
 			hideReturnButton(frm);
 			// Script ERPNext có thể thêm nút sau handler này -> gỡ thêm một lần sau khi form vẽ xong.
 			setTimeout(() => hideReturnButton(frm), 0);
+			if (!frm.is_new()) showCancelInfo(frm);
 			if (frm.is_new() || doc.is_return || !frappe.user.has_role(MANAGER_ROLES)) return;
 			if (doc.docstatus === 0) {
 				frm.add_custom_button(__("Hủy đơn"), () => cancelDraft(frm));
@@ -149,9 +258,12 @@
 				if (OPEN_STATUSES.includes(doc.custom_kitchen_status || "")) {
 					frm.add_custom_button(__("Xử lý đơn"), () => resolveOrder(frm));
 				}
-				// POS MANAGER: chỉ khi bếp còn Chưa làm; quản trị: mọi trạng thái (server kiểm lại: ca, đã gộp, đã có chứng từ trả).
+				// "Đã làm": luồng riêng, kể cả quản trị. POS MANAGER: chỉ khi bếp còn Chưa làm; quản trị: mọi trạng thái còn lại (server kiểm lại: ca, đã gộp, đã có chứng từ trả).
 				const todo = ["", "Chưa làm"].includes(doc.custom_kitchen_status || "");
-				if (SOLD_STATUSES.includes(doc.status) && !doc.consolidated_invoice && (todo || frappe.user.has_role(SUPER_ROLES))) {
+				const sold = SOLD_STATUSES.includes(doc.status) && !doc.consolidated_invoice;
+				if (sold && doc.custom_kitchen_status === "Đã làm") {
+					frm.add_custom_button(__("Hủy không tạo lại"), () => cancelPrepared(frm));
+				} else if (sold && (todo || frappe.user.has_role(SUPER_ROLES))) {
 					frm.add_custom_button(__("Hủy đơn đã thanh toán"), () => cancelPaid(frm));
 				}
 			}

@@ -262,7 +262,7 @@ export type OrdersScope = "shift" | "history";
 
 /** Tham số get_orders / get_orders_summary (pos_api). */
 export interface OrdersQuery {
-	status?: "all" | "draft" | "paid" | "returned";
+	status?: "all" | "draft" | "paid" | "returned" | "cancelled";
 	scope?: OrdersScope;
 	from_date?: string;
 	to_date?: string;
@@ -276,7 +276,7 @@ export interface OrdersSummary {
 	scope: OrdersScope;
 	shift: { name: string; period_start_date: string } | null;
 	/** returned = số chứng từ trả (tab "Đã trả", 0.5.0). */
-	counts: { draft: number; paid: number; returned?: number };
+	counts: { draft: number; paid: number; returned?: number; cancelled?: number };
 	old_drafts: number;
 	from_date: string | null;
 	to_date: string | null;
@@ -346,6 +346,85 @@ export interface OrderDetail {
 	cancel_paid_block_reason?: string;
 	resolve_outcomes?: string[];
 	cancel_reason?: string;
+	/** Hủy đơn "Đã làm" + tạo lại đơn (2026-12-25, docs/rules/cancel_prepared.md). */
+	can_cancel_prepared?: boolean;
+	cancel_prepared_block_reason?: string;
+	prepared_cancel?: number;
+	prepared_cancel_reason?: string;
+	cancel_note?: string;
+	cancelled_by_name?: string;
+	cancelled_at?: string;
+	waste_entry?: string;
+	/** Đơn liên kết hai chiều: đơn cũ đã hủy <-> đơn tạo lại. */
+	recreated_from?: LinkedOrder | null;
+	recreated_to?: LinkedOrder | null;
+	/** Trạng thái pha chế không cho trả: ẩn hẳn nút "Trả đơn" + dòng giải thích. */
+	return_hidden?: boolean;
+	/** Tiền mặt đã trả lại khách (đơn tạo lại thấp hơn phần chuyển khoản của đơn cũ). */
+	change_amount?: number;
+}
+
+/** Hộp thoại hủy đơn "Đã làm". kind: "prepared" = đã pha (khóa, không hoàn kho), "counter" = chọn Hoàn kho / Không hoàn. */
+export interface LinkedOrder {
+	name: string;
+	docstatus: number;
+}
+
+export interface CancelOptions {
+	/** true = quản lý: được "Hủy không tạo lại". */
+	can_cancel_only: boolean;
+	invoice_name: string;
+	reasons: string[];
+	amount: number;
+	bank_amount: number;
+	currency: string;
+	lines: Array<{
+		row: string;
+		item_code: string;
+		item_name: string;
+		size: string;
+		qty: number;
+		is_free_item: number;
+		kind: "prepared" | "counter";
+	}>;
+}
+
+export interface CancelPreparedResult {
+	invoice_name: string;
+	amount: number;
+	bank_amount: number;
+	waste_entry: string | null;
+	has_prepared: boolean;
+	wasted: string[];
+	restocked: string[];
+	message: string;
+}
+
+/** Dữ liệu điền giỏ khi tạo lại đơn "Đã làm" (không có giá / khuyến mãi). Đơn cũ chưa bị hủy lúc này. */
+export interface RecreateData {
+	invoice_name: string;
+	order_type: OrderType;
+	order_note: string;
+	customer: CustomerOption | null;
+	order_channel: string;
+	buzzer: { name: string; buzzer_number: string | null } | null;
+	redeemed_points: number;
+	/** Tiền đơn cũ. */
+	amount: number;
+	lines: Array<{ item_code: string; item_name: string; qty: number; options: LineOption[] }>;
+	/** Món quầy của đơn cũ sẽ được hoàn kho khi tạo lại. */
+	stock_bonus: Record<string, number>;
+	skipped: Array<{ item_name: string; reason: string }>;
+}
+
+export interface RecreateResult {
+	invoice_name: string;
+	recreated_from: string;
+	amount: number;
+	/** > 0 thu thêm, < 0 trả lại (tiền mặt). */
+	difference: number;
+	currency: string;
+	waste_entry: string | null;
 }
 
 export interface LoyaltyInfo {
@@ -501,6 +580,8 @@ export interface PricingPreview {
 	total_surcharge?: number;
 	grand_total: number;
 	max_redeem_points: number;
+	/** Giỏ tạo lại đơn: tiền đơn cũ, đơn mới và phần chênh (tiền mặt). */
+	recreate?: { old_amount: number; amount: number; difference: number };
 }
 
 export interface KitchenItem {

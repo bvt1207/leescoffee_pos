@@ -5,6 +5,20 @@
 
 ## [Unreleased]
 
+### Added
+- **Hủy đơn "Đã làm" và tạo lại đơn trong một giao dịch, ghi hao hụt nguyên liệu (2026-12-25)** — cần `bench migrate` + build + restart; điền
+  `Branch.waste_expense_account`. Thu ngân chủ ca / quản lý: đơn cũ chỉ bị hủy khi đơn mới tạo xong; tiền (kể cả giao dịch SePay), điểm đã đổi, thẻ bàn chuyển
+  sang đơn mới, phần chênh thu / trả bằng tiền mặt. "Hủy không tạo lại" chỉ quản lý. Món đã pha xuất kho bằng Stock Entry Material Issue; hai đơn liên kết hai
+  chiều (/pos, Desk, /order); bộ lọc "Hủy sau pha chế", "Lý do hủy"; tab "Đã hủy" (`docs/rules/cancel_prepared.md`).
+- Selfcheck `cancel_prepared_check` (44 test).
+
+### Changed
+- **"Trả đơn" (2026-12-25)**: đơn "Đã hoàn thành" và đơn "Đã làm" còn món pha chế không trả được món nào (trước: vẫn trả riêng món quầy); nút ẩn hẳn (`docs/rules/returns.md` §1).
+- `cancel_paid_order` từ chối đơn "Đã làm" với mọi người, kể cả System Manager / Administrator (trước đây quản trị hủy được và nguyên liệu tự hoàn kho).
+
+### Fixed
+- "Đã làm" → "Không thực hiện được" → "Trả đơn" không còn hoàn lại nguyên liệu đã pha.
+
 ### Security
 - **Cổng role cho 9 API (M1, 2026-12-23)** — cần restart: `get_pos_config`, `get_menu_items`, `get_status_board`, `get_status_board_orders` đòi role POS bất kỳ;
   `get_buzzers`, `search_customers`, `get_customer_loyalty`, `create_customer`, `preview_pricing` đòi thu ngân / quản lý (`docs/rules/roles.md` §8).
@@ -33,7 +47,7 @@
 - Selfcheck `customer_display_qr_check`, `order_qr_download_check` (42 test).
 
 ### Pending
-- Pha nhầm / khách không nhận (hao hụt, hoàn tiền theo lý do, voucher đền bù) và tồn kho topping / đường / đá: chưa làm, chờ khảo sát nghiệp vụ
+- Voucher đền bù khi pha nhầm và tồn kho topping / đường / đá: chưa làm, chờ khảo sát nghiệp vụ
   (`docs/rules/roles.md` §8, `docs/rules/options.md` §9c). Topping vẫn là phụ thu, không trừ kho.
 
 ### Removed

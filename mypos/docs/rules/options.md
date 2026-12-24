@@ -229,4 +229,4 @@ webhook đơn QR, đổi giá sau bán, hủy Draft + xóa như job dọn đơn 
 - Phương án đã cân nhắc (chưa làm): (A) topping là Item có tồn, thêm dòng hàng — đổi giá / CTKM / VAT / báo cáo / hóa đơn in / màn Pha chế / trả hàng;
   (B) giữ phụ thu, tự tạo phiếu xuất kho (Material Issue) theo ánh xạ giá trị tùy chọn → nguyên liệu khi thanh toán, đảo khi hủy / trả. Cả hai cần
   quyết định nghiệp vụ (định mức theo size, thời điểm trừ, hết topping chặn hay cảnh báo, tài khoản chi phí, hoàn nguyên liệu khi trả món đã pha).
-- Quyết định: giữ topping là phí phụ thu, không quản lý tồn cho case này; chuyển vào tồn đọng cùng luồng pha nhầm / khách không nhận (`roles.md` §8).
+- Quyết định: giữ topping là phí phụ thu, không quản lý tồn cho case này; tồn đọng (`roles.md` §8). Phiếu hao hụt khi hủy đơn "Đã làm" cũng không gồm topping.

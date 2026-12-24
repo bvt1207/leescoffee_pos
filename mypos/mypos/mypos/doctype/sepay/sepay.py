@@ -220,6 +220,14 @@ def sepay_webhook():
         # 3a. Đơn đã hủy (docstatus 2: hủy tay / job hết hạn) mà tiền vẫn về -> đánh dấu trên chính đơn,
         #     báo quản lý; không thanh toán lại đơn. Idempotent theo transaction_id (custom_late_payment_ref).
         if invoice.docstatus == 2:
+            # Đơn đã làm được tạo lại (2026-12-25): tiền đã chuyển sang đơn thay -> xét tiếp trên đơn đó (gửi lại -> already_processed,
+            # giao dịch khác -> "Thanh toán trùng"), không báo "tiền về sau khi hủy".
+            from ..pos_invoice_hooks.order_waste import final_replacement
+
+            new = final_replacement(invoice.name)
+            if new and new.docstatus == 1:
+                invoice = frappe.get_doc("POS Invoice", new.name)
+        if invoice.docstatus == 2:
             return _record_late_payment(invoice, payload, transaction_id, amount)
 
         # 3b'. Đơn đã submit: KHÔNG BAO GIỜ xác nhận lại.

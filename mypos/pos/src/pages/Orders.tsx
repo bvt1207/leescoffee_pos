@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import CancelPreparedModal from "../components/CancelPreparedModal";
 import OrderTypeChip, { ChannelChip, isQrOrder } from "../components/OrderTypeChip";
 import QrModal from "../components/QrModal";
 import ReceiptModal from "../components/ReceiptModal";
@@ -9,13 +10,15 @@ import { usePosRefresh } from "../lib/changes";
 import { addDaysIso, autoCancelInfo, customerLabel, formatOrderTime, orderMatches, shortOrderNo, SITE_TZ, todayIso } from "../lib/format";
 import { formatOptions, lineUnitSurcharge } from "../lib/options";
 import { usePos } from "../lib/pos-context";
-import { formatMoney } from "../store/cart";
+import { formatMoney, useCart } from "../store/cart";
 import { useOrderFilter } from "../store/orderFilter";
+import { fillCartFrom, type RecreateRequest } from "../store/recreate";
 import { useSearch } from "../store/search";
-import type { OrderDetail, OrderSummary, OrdersSummary, QrInfo } from "../types";
+import type { LinkedOrder, OrderDetail, OrderSummary, OrdersSummary, QrInfo } from "../types";
 
-/** "returned" = tab "Đã trả": danh sách CHỨNG TỪ TRẢ (không phải đơn gốc), 0.5.0. */
-type Tab = "draft" | "paid" | "returned";
+/** "returned" = tab "Đã trả": danh sách CHỨNG TỪ TRẢ (không phải đơn gốc), 0.5.0.
+ * "cancelled" = tab "Đã hủy": đơn đã làm bị hủy (2026-12-25), chỉ hiện khi có đơn. */
+type Tab = "draft" | "paid" | "returned" | "cancelled";
 
 /** Ca hiện tại: số đơn tối đa mỗi tab (backend kẹp ở ORDERS_MAX_LIMIT = 200). */
 const SHIFT_LIMIT = 200;
@@ -44,8 +47,11 @@ export default function Orders() {
 	const draftParam = params.get("draft");
 	// Deep link tab "Đã trả": /pos/orders?ret=<chứng từ trả> (nút "Chi tiết" ở đơn gốc, tải lại trang vẫn mở đúng).
 	const retParam = params.get("ret");
+	// Mở sẵn một đơn: /pos/orders?order=<mã> (sau khi tạo lại đơn / Thoát giỏ tạo lại).
+	const orderParam = params.get("order");
 	const search = useSearch((s) => s.search).trim().toLowerCase();
-	const { config } = usePos();
+	const { config, menus } = usePos();
+	const navigate = useNavigate();
 	const tz = config?.time_zone || SITE_TZ;
 	const isManager = !!config?.roles?.manager;
 
@@ -58,16 +64,17 @@ export default function Orders() {
 	const setPreset = useOrderFilter((s) => s.setPreset);
 	const setDay = useOrderFilter((s) => s.setDay);
 
-	const [tab, setTab] = useState<Tab>(retParam ? "returned" : "draft");
+	const [tab, setTab] = useState<Tab>(retParam ? "returned" : orderParam ? "paid" : "draft");
 	const [drafts, setDrafts] = useState<OrderSummary[]>([]);
 	const [paid, setPaid] = useState<OrderSummary[]>([]);
 	const [returns, setReturns] = useState<OrderSummary[]>([]);
+	const [cancelled, setCancelled] = useState<OrderSummary[]>([]);
 	const [shiftInfo, setShiftInfo] = useState<OrdersSummary | null>(null);
 	const [history, setHistory] = useState<OrderSummary[]>([]);
 	const [historyInfo, setHistoryInfo] = useState<OrdersSummary | null>(null);
 	const [historyLoading, setHistoryLoading] = useState(false);
 	const [historySearch, setHistorySearch] = useState(search);
-	const [selected, setSelected] = useState<string | null>(draftParam || retParam || null);
+	const [selected, setSelected] = useState<string | null>(draftParam || retParam || orderParam || null);
 	const [detail, setDetail] = useState<OrderDetail | null>(null);
 	const [qr, setQr] = useState<QrInfo | null>(null);
 	const [confirmCancel, setConfirmCancel] = useState(false);
@@ -79,6 +86,9 @@ export default function Orders() {
 	const [receipt, setReceipt] = useState<{ order: OrderDetail; forced: boolean } | null>(null);
 	// Trả đơn (0.5.0): thu ngân + quản lý (server kiểm role, ca, chi nhánh). Đơn gốc ở "Đã thanh toán" (huy hiệu), chứng từ trả ở tab "Đã trả".
 	const [returnOpen, setReturnOpen] = useState(false);
+	// Hủy đơn "Đã làm" (thu ngân của ca + quản lý) và hỏi thay giỏ khi tạo lại đơn (yêu cầu đang chờ xác nhận).
+	const [cancelPrepared, setCancelPrepared] = useState<string | null>(null);
+	const [confirmReplace, setConfirmReplace] = useState<RecreateRequest | null>(null);
 	const canReturnRole = !!(config?.roles?.manager || config?.roles?.cashier);
 	const [busy, setBusy] = useState(false);
 	const [loading, setLoading] = useState(true);
@@ -120,10 +130,11 @@ export default function Orders() {
 	// Ca hiện tại: 2 danh sách + bộ đếm/thông tin ca trong MỘT request (get_orders_shift, 2026-11-25; trước: 3 request mỗi 10 giây).
 	const loadData = useCallback(async () => {
 		try {
-			const { drafts: d, paid: p, returns: r, summary: info } = await api.getOrdersShift(SHIFT_LIMIT);
+			const { drafts: d, paid: p, returns: r, cancelled: c, summary: info } = await api.getOrdersShift(SHIFT_LIMIT);
 			setDrafts((d || []).filter((o) => o.docstatus === 0));
 			setPaid(p || []);
 			setReturns(r || []);
+			setCancelled(c || []);
 			setShiftInfo(info);
 			setError("");
 
@@ -156,7 +167,7 @@ export default function Orders() {
 	}, [search]);
 
 	// Lịch sử: tab "Đã thanh toán" (đơn bán) hoặc "Đã trả" (chứng từ trả).
-	const historyKind = tab === "returned" ? "returned" : "paid";
+	const historyKind = tab === "returned" || tab === "cancelled" ? tab : "paid";
 	// Lịch sử: tải theo bộ lọc (không poll — dữ liệu ngày cũ không đổi). start > 0 = "Xem thêm".
 	const loadHistory = useCallback(
 		async (start: number) => {
@@ -223,6 +234,7 @@ export default function Orders() {
 			if (isReturn) next.set("ret", name);
 			else next.delete("ret");
 			next.delete("draft");
+			next.delete("order");
 			if (next.toString() !== params.toString()) setParams(next, { replace: true });
 		},
 		[params, setParams]
@@ -237,7 +249,13 @@ export default function Orders() {
 		[select]
 	);
 
-	const shiftRows = tab === "draft" ? drafts : tab === "returned" ? returns : paid;
+	// Đơn liên kết (đơn cũ <-> đơn tạo lại): mở đúng tab theo docstatus.
+	const openLinked = (order: LinkedOrder) => {
+		setTab(order.docstatus === 2 ? "cancelled" : order.docstatus === 0 ? "draft" : "paid");
+		select(order.name);
+	};
+
+	const shiftRows = tab === "draft" ? drafts : tab === "returned" ? returns : tab === "cancelled" ? cancelled : paid;
 	const list = useMemo(
 		() => (mode === "history" ? history : shiftRows.filter((o) => orderMatches(o, search))),
 		[mode, history, shiftRows, search]
@@ -253,7 +271,10 @@ export default function Orders() {
 	const returnedCount = search
 		? returns.filter((o) => orderMatches(o, search)).length
 		: shiftInfo?.counts.returned ?? returns.length;
-	const historyTotal = (historyKind === "returned" ? historyInfo?.counts.returned : historyInfo?.counts.paid) ?? 0;
+	const cancelledCount = search
+		? cancelled.filter((o) => orderMatches(o, search)).length
+		: shiftInfo?.counts.cancelled ?? cancelled.length;
+	const historyTotal = historyInfo?.counts[historyKind] ?? 0;
 	const noShift = mode === "shift" && shiftInfo !== null && !shiftInfo.shift;
 
 	const run = async (action: () => Promise<void>) => {
@@ -360,7 +381,31 @@ export default function Orders() {
 		[mode, loadHistory, loadData, loadDetail]
 	);
 
+	// Quản lý "Hủy không tạo lại" xong: mở đơn ở tab "Đã hủy".
+	const onCancelledPrepared = (name: string) =>
+		run(async () => {
+			setCancelPrepared(null);
+			setTab("cancelled");
+			select(name);
+			if (mode === "history") await loadHistory(0);
+			else await loadData();
+			await loadDetail(name);
+		});
+
+	// "Tiếp tục tạo lại đơn": điền giỏ rồi sang màn Bán món; đơn cũ CHƯA bị hủy. Giỏ đang có món thì hỏi trước khi thay.
+	const recreate = async (request: RecreateRequest, replace = false) => {
+		if (!replace && useCart.getState().lines.length) {
+			setCancelPrepared(null);
+			setConfirmReplace(request);
+			return;
+		}
+		const data = await api.getRecreateData(request.from, request.lines);
+		await fillCartFrom(data, request, menus);
+		navigate("/");
+	};
+
 	const isDraft = detail?.docstatus === 0;
+	const isCancelled = detail?.docstatus === 2;
 	const reviewPending = !!detail?.payment_review?.pending;
 
 	// "Đã đóng": thu ngân đã đóng QR nhưng khách có thể đã quét trước đó -> hủy vẫn phải xác nhận.
@@ -413,6 +458,15 @@ export default function Orders() {
 						>
 							Đã trả <span className="pos-tab__count">{returnedCount}</span>
 						</button>
+						{cancelledCount > 0 || tab === "cancelled" ? (
+							<button
+								type="button"
+								className={`pos-tab ${tab === "cancelled" ? "is-active" : ""}`}
+								onClick={() => setTab("cancelled")}
+							>
+								Đã hủy <span className="pos-tab__count">{cancelledCount}</span>
+							</button>
+						) : null}
 					</div>
 				) : (
 					<div className="pos-orders-filter" role="group" aria-label="Khoảng ngày">
@@ -431,6 +485,15 @@ export default function Orders() {
 							>
 								Đã trả <span className="pos-tab__count">{historyInfo?.counts.returned ?? 0}</span>
 							</button>
+							{(historyInfo?.counts.cancelled ?? 0) > 0 || historyKind === "cancelled" ? (
+								<button
+									type="button"
+									className={`pos-tab ${historyKind === "cancelled" ? "is-active" : ""}`}
+									onClick={() => setTab("cancelled")}
+								>
+									Đã hủy <span className="pos-tab__count">{historyInfo?.counts.cancelled ?? 0}</span>
+								</button>
+							) : null}
 						</div>
 						<button
 							type="button"
@@ -571,6 +634,8 @@ export default function Orders() {
 								: mode === "history"
 									? historyKind === "returned"
 										? "Không có chứng từ trả trong khoảng ngày này."
+										: historyKind === "cancelled"
+											? "Không có đơn đã làm bị hủy trong khoảng ngày này."
 										: "Không có đơn đã thanh toán trong khoảng ngày này."
 									: noShift
 										? "Chưa mở ca bán hàng."
@@ -578,6 +643,8 @@ export default function Orders() {
 											? "Không có đơn nào chờ thanh toán trong ca."
 											: tab === "returned"
 												? "Chưa có chứng từ trả trong ca."
+												: tab === "cancelled"
+													? "Chưa có đơn đã làm bị hủy trong ca."
 												: "Chưa có đơn đã thanh toán trong ca."}
 						</div>
 					)}
@@ -667,8 +734,8 @@ export default function Orders() {
 					) : detail ? (
 						<>
 							<div className="pos-order-detail__head">
-								<div>
-									<div className="pos-order-detail__name">{customerLabel(detail)}</div>
+								<div className="pos-order-detail__head-main">
+									<div className="pos-order-detail__name" title={customerLabel(detail)}>{customerLabel(detail)}</div>
 									<div className="pos-order-detail__sub">
 										{detail.name} · {formatOrderTime(detail.creation, tz)} · <OrderTypeChip type={detail.order_type} /> <ChannelChip channel={detail.order_channel} />
 										{detail.order_type === "Dine In" && !isQrOrder(detail.order_channel)
@@ -676,9 +743,11 @@ export default function Orders() {
 											: ""}
 									</div>
 								</div>
-								<span className={isDraft ? "pos-pending" : "pos-ok"}>
+								<span className={`pos-tag pos-tag--nowrap ${isDraft ? "pos-tag--warn" : isCancelled || detail.return_state ? "pos-tag--return" : "pos-tag--ok"}`}>
 									{isDraft
 										? "Chờ thanh toán"
+										: isCancelled
+											? "Đã hủy"
 										: detail.status === "Consolidated"
 											? "Đã đóng ca"
 											: detail.return_state
@@ -752,6 +821,13 @@ export default function Orders() {
 								<strong>{formatMoney(detail.grand_total, detail.currency)}</strong>
 							</div>
 
+							{(detail.change_amount ?? 0) > 0 ? (
+								<div className="pos-detail__row">
+									<span>Đã trả lại tiền mặt</span>
+									<span>{formatMoney(detail.change_amount ?? 0, detail.currency)}</span>
+								</div>
+							) : null}
+
 							{detail.returns && detail.returns.length ? (
 								<div className="pos-order-detail__returns">
 									<div className="pos-detail__row pos-detail__row--promo">
@@ -786,6 +862,56 @@ export default function Orders() {
 
 							{detail.custom_kitchen_status ? (
 								<div className="pos-order-detail__kitchen">Bếp: {detail.custom_kitchen_status}</div>
+							) : null}
+
+							{(
+								[
+									["Đơn tạo lại:", detail.recreated_to],
+									["Tạo lại từ đơn", detail.recreated_from],
+								] as const
+							).map(([label, order]) =>
+								order ? (
+									<button
+										type="button"
+										key={label}
+										className="pos-return-entry pos-return-entry--link"
+										title={order.name}
+										onClick={() => openLinked(order)}
+									>
+										<span>
+											{label} <span className="pos-return-entry__no">{shortOrderNo(order.name)}</span>
+										</span>
+										<span className="pos-return-entry__chevron" aria-hidden="true">
+											›
+										</span>
+									</button>
+								) : null
+							)}
+
+							{isCancelled && detail.cancelled_at ? (
+								<div className="pos-return-info">
+									<div>
+										<span>Lý do hủy</span>
+										<strong>
+											{detail.prepared_cancel_reason}
+											{detail.cancel_note ? ` — ${detail.cancel_note}` : ""}
+										</strong>
+									</div>
+									<div>
+										<span>Người hủy</span>
+										<strong title={detail.cancelled_by_name}>{detail.cancelled_by_name}</strong>
+									</div>
+									<div>
+										<span>Thời gian hủy</span>
+										<strong>{formatOrderTime(detail.cancelled_at, tz)}</strong>
+									</div>
+									{detail.waste_entry ? (
+										<div>
+											<span>Phiếu hao hụt</span>
+											<strong>{detail.waste_entry}</strong>
+										</div>
+									) : null}
+								</div>
 							) : null}
 
 							{detail.payment_review ? (
@@ -847,7 +973,7 @@ export default function Orders() {
 										</button>
 									</>
 								) : null}
-								{!isDraft ? (
+								{!isDraft && !isCancelled ? (
 									<button
 										type="button"
 										className="pos-btn"
@@ -857,8 +983,8 @@ export default function Orders() {
 										In
 									</button>
 								) : null}
-								{!isDraft && canReturnRole ? (
-									// Không đủ điều kiện: nút khóa + lý do bên dưới (server tính can_return / return_block_reason).
+								{!isDraft && !isCancelled && canReturnRole && !detail.return_hidden ? (
+									// "Đã hoàn thành" / "Đã làm" có món pha chế: server chặn, ẩn hẳn nút. Còn lại không đủ điều kiện: nút khóa + lý do bên dưới (server tính can_return / return_block_reason).
 									<button
 										type="button"
 										className="pos-btn pos-btn--danger"
@@ -867,6 +993,17 @@ export default function Orders() {
 										onClick={() => setReturnOpen(true)}
 									>
 										Trả đơn
+									</button>
+								) : null}
+								{detail.can_cancel_prepared ? (
+									// Đơn "Đã làm": món đã pha ghi hao hụt, bắt buộc lý do (docs/rules/cancel_prepared.md).
+									<button
+										type="button"
+										className="pos-btn pos-btn--danger"
+										disabled={busy}
+										onClick={() => setCancelPrepared(detail.name)}
+									>
+										Hủy đơn
 									</button>
 								) : null}
 								{!isDraft && detail.can_cancel_paid ? (
@@ -879,8 +1016,11 @@ export default function Orders() {
 							{isDraft && detail.can_cancel_draft === false && detail.cancel_block_reason ? (
 								<div className="pos-order-detail__auto">Không hủy được: {detail.cancel_block_reason}</div>
 							) : null}
-							{!isDraft && canReturnRole && !detail.can_return && detail.return_block_reason ? (
+							{!isDraft && !isCancelled && canReturnRole && !detail.return_hidden && !detail.can_return && detail.return_block_reason ? (
 								<div className="pos-order-detail__auto">Không trả được: {detail.return_block_reason}</div>
+							) : null}
+							{detail.cancel_prepared_block_reason ? (
+								<div className="pos-order-detail__auto">Không hủy được: {detail.cancel_prepared_block_reason}</div>
 							) : null}
 						</>
 					) : (
@@ -947,6 +1087,41 @@ export default function Orders() {
 								</button>
 								<button type="button" className="pos-btn pos-btn--danger-solid" disabled={busy || !canCancel} onClick={cancelOrder}>
 									{busy ? "Đang hủy…" : "Hủy đơn"}
+								</button>
+							</div>
+						</div>
+					</div>
+				</div>
+			) : null}
+
+			{cancelPrepared ? (
+				<CancelPreparedModal
+					invoiceName={cancelPrepared}
+					onDone={(res) => onCancelledPrepared(res.invoice_name)}
+					onRecreate={recreate}
+					onClose={() => setCancelPrepared(null)}
+				/>
+			) : null}
+
+			{confirmReplace ? (
+				<div className="pos-modal-backdrop" onClick={() => setConfirmReplace(null)}>
+					<div className="pos-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+						<div className="pos-modal__header">
+							<h3>Thay giỏ hàng?</h3>
+							<button type="button" className="pos-modal__close" aria-label="Đóng" onClick={() => setConfirmReplace(null)}>
+								×
+							</button>
+						</div>
+						<div className="pos-confirm">
+							<p>
+								Giỏ đang có món. Thay bằng các món của đơn {shortOrderNo(confirmReplace.from)}? Món đang chọn sẽ bị xóa khỏi giỏ.
+							</p>
+							<div className="pos-confirm__actions">
+								<button type="button" className="pos-btn" onClick={() => setConfirmReplace(null)}>
+									Giữ giỏ hiện tại
+								</button>
+								<button type="button" className="pos-btn pos-btn--primary" disabled={busy} onClick={() => void run(() => recreate(confirmReplace, true)).then(() => setConfirmReplace(null))}>
+									Thay giỏ
 								</button>
 							</div>
 						</div>

@@ -81,7 +81,7 @@ QR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 STAGE_LABELS = {
 	"awaiting_payment": "Chờ thanh toán",
 	"expired": "Hết hạn thanh toán",
-	"cancelled": "Đã hủy / hết hạn",  # chỉ là nhãn: đơn docstatus 2 trả stage "expired" (frontend đã xử lý stage này)
+	"cancelled": "Đã hủy",  # đơn đã trả tiền, đã làm rồi bị hủy tại quầy (2026-12-25, order_waste.py)
 	"queued": "Chưa làm",
 	"ready": "Đã làm",
 	"done": "Đã hoàn thành",
@@ -92,6 +92,8 @@ STAGE_LABELS = {
 	# 2026-12-10: đơn QR đã nhận chuyển khoản nhưng cần nhân viên kiểm tra (lệch số tiền / về sau hết hạn / ...): ẩn QR, không cho chuyển thêm.
 	"checking": "Đang kiểm tra thanh toán",
 }
+# Đơn chưa trả tiền bị hủy (tay / job hết hạn): stage vẫn là "expired" (frontend đã xử lý stage này).
+UNPAID_CANCELLED_LABEL = "Đã hủy / hết hạn"
 KITCHEN_STAGE = {
 	"Chưa làm": "queued",
 	"Đã làm": "ready",
@@ -104,11 +106,15 @@ STAGE_FALLBACK = "processing"
 # Thông điệp nổi bật ({invoice} = mã đơn khách đang thấy). Branch có brand_phone -> bản có liên hệ
 # ({shop} = brand_name, thiếu thì "quán"; {phone} = brand_phone); không có số -> bản cũ.
 STAGE_MESSAGES = {
+	"cancelled": "Đơn đã được hủy tại quầy. Cần hỗ trợ hoặc hoàn tiền, vui lòng báo nhân viên. Mã đơn: {invoice}",
 	"failed": "Quán không thể thực hiện đơn này, vui lòng liên hệ quầy để được hỗ trợ/hoàn tiền. Mã đơn: {invoice}",
 	"checking": "Quán đã nhận chuyển khoản của bạn nhưng cần kiểm tra lại (số tiền hoặc thời gian chưa khớp). Vui lòng KHÔNG chuyển "
 		"thêm và gọi nhân viên tại quầy. Mã đơn: {invoice}",
 }
+REPLACED_LABEL = "Đã thay bằng đơn {code}"
+REPLACED_MESSAGE = "Quầy đã làm lại đơn này thành đơn {code}. Bạn không cần thanh toán lại."
 STAGE_MESSAGES_WITH_PHONE = {
+	"cancelled": "Đơn đã được hủy tại quầy. Cần hỗ trợ hoặc hoàn tiền, vui lòng liên hệ {shop} qua {phone}. Mã đơn: {invoice}",
 	"failed": "Quán không thể thực hiện đơn này. Vui lòng liên hệ {shop} qua {phone} để được hỗ trợ/hoàn tiền. Mã đơn: {invoice}",
 	"checking": "Quán đã nhận chuyển khoản của bạn nhưng cần kiểm tra lại (số tiền hoặc thời gian chưa khớp). Vui lòng KHÔNG chuyển "
 		"thêm và gọi nhân viên tại quầy, hoặc liên hệ {shop} qua {phone}. Mã đơn: {invoice}",
@@ -486,6 +492,7 @@ def _expires_in(creation):
 _ORDER_FIELDS = [
 	"name", "order_type", "docstatus", "status", "custom_kitchen_status", "payment_code",
 	"grand_total", "rounded_total", "currency", "creation", "order_note", "custom_returned_amount", "sepay_payment_log",
+	"custom_cancelled_at",
 ]
 
 
@@ -508,6 +515,8 @@ def _own_invoice(s, invoice_name):
 
 def _stage(row):
 	if row.docstatus == 2:
+		if row.get("custom_cancelled_at"):
+			return "cancelled"
 		return "expired"  # đã hủy (tay / job hết hạn): khách thấy như hết hạn, không thanh toán được nữa
 	if row.docstatus == 0:
 		if _checking(row):
@@ -583,6 +592,12 @@ def _orders_payload(s, rows, groups=None):
 	if any(_stage(r) in STAGE_MESSAGES for r in rows):
 		brand = get_brand_info(s.branch) or {}  # một lần mỗi request, chỉ khi có đơn cần thông điệp
 
+	from ..doctype.pos_invoice_hooks.order_waste import replacements_of
+	from .order_status_api import short_order_code
+
+	# Đơn đã làm được tạo lại tại quầy (2026-12-25): đơn cũ ghi rõ mã đơn thay.
+	replaced = {k: v.name for k, v in replacements_of([r.name for r in rows if _stage(r) == "cancelled"]).items() if v.docstatus == 1}
+
 	out = []
 	for r in rows:
 		stage = _stage(r)
@@ -592,7 +607,7 @@ def _orders_payload(s, rows, groups=None):
 				"invoice_name": r.name,
 				"order_type": r.order_type,
 				"stage": stage,
-				"stage_label": _(STAGE_LABELS["cancelled"] if r.docstatus == 2 else (STAGE_LABELS.get(stage) or STAGE_LABELS[STAGE_FALLBACK])),
+				"stage_label": _(UNPAID_CANCELLED_LABEL if r.docstatus == 2 and stage == "expired" else (STAGE_LABELS.get(stage) or STAGE_LABELS[STAGE_FALLBACK])),
 				"stage_message": _stage_message(stage, r.name, brand),
 				# Không trả giá trị nội bộ (trạng thái pha chế thô); khóa giữ để tương thích, luôn rỗng.
 				"kitchen_status": "",
@@ -608,6 +623,9 @@ def _orders_payload(s, rows, groups=None):
 				"items": by_parent.get(r.name, []),
 			}
 		)
+		if r.name in replaced:
+			out[-1]["stage_label"] = _(REPLACED_LABEL).format(code=short_order_code(replaced[r.name]))
+			out[-1]["stage_message"] = _(REPLACED_MESSAGE).format(code=short_order_code(replaced[r.name]))
 		if minimal:
 			out[-1]["group"] = groups.get(r.name, "history")
 	return out
@@ -961,6 +979,17 @@ def get_my_orders(session_token, limit=None):
 		order_by="creation desc",
 		limit=HISTORY_LIMIT + 50,
 	)
+	# Đơn đã làm bị hủy tại quầy (2026-12-25): khách đã trả tiền nên vẫn thấy đơn, nhãn "Đã hủy", nhóm Lịch sử.
+	cancelled = frappe.get_all(
+		"POS Invoice",
+		filters={**base, "docstatus": 2, "is_return": 0, "custom_cancelled_at": ["is", "set"],
+			"creation": [">=", add_to_date(now, days=-HISTORY_DAYS)]},
+		fields=_ORDER_FIELDS,
+		order_by="creation desc",
+		limit=HISTORY_LIMIT,
+	)
+	if cancelled:
+		paid = sorted(paid + cancelled, key=lambda r: r.creation, reverse=True)
 
 	active_since = add_to_date(now, hours=-ACTIVE_PAID_HOURS)
 	groups, active, history = {}, list(drafts), []

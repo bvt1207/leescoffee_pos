@@ -90,7 +90,7 @@ function OrderCard({ order: o, onPay }: { order: CustomerOrder; onPay: (invoiceN
 			</div>
 
 			{o.stage_message ? (
-				<div className={`qo-order__notice qo-order__notice--${o.stage}`} role={o.stage === "failed" ? "alert" : undefined}>
+				<div className={`qo-order__notice qo-order__notice--${o.stage}`} role={o.stage === "failed" || o.stage === "cancelled" ? "alert" : undefined}>
 					{o.stage_message}
 				</div>
 			) : null}

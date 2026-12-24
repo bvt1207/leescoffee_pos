@@ -38,7 +38,7 @@ Rồi copy `package-lock.json` mới về repo và commit (lock sinh trên Linux
 | Thành phần | Nguồn |
 |---|---|
 | Module Def "MYPOS", 8 DocType `MYPOS *` | `modules.txt` + JSON trong `mypos/mypos/doctype/` |
-| 35 Custom Field (POS Invoice, POS Invoice Item, POS Profile, Branch, Customer.mobile_number), 1 Property Setter, 3 Role | `mypos/fixtures/` |
+| 53 Custom Field (POS Invoice, POS Invoice Item, POS Profile, Branch, Customer.mobile_number), 1 Property Setter, 3 Role | `mypos/fixtures/` |
 | Quyền DocType của 3 role | `after_install` → `mypos/setup/roles.py` (`PERMS`) |
 | 4 Workspace, Sidebar "MYPOS", Dock "mypos" (rail trái Desk, từ 0.3.1) | JSON trong app (`mypos/mypos/workspace/`, `mypos/mypos/sidebar/`, `mypos/dock/`) |
 | Cron 5 phút tự hủy Draft quá hạn | `hooks.scheduler_events` (cần `bench --site <site> enable-scheduler`) |
@@ -50,11 +50,11 @@ Mỗi lần `bench migrate`: `after_migrate` bổ sung role / quyền còn thi�
 Không có dữ liệu mẫu trong code. Mọi mục dưới đây nhập trên Desk; đánh dấu `[x]` khi xong.
 
 1. [ ] **Company, Warehouse, Price List, Item / Item Price, Mode of Payment** (chuẩn ERPNext): 1 mode tiền mặt + 1 mode chuyển khoản (`type = Bank`, có tài khoản).
-2. [ ] **Branch** (`docs/rules/branch.md` §5): `company`, `brand_name`, `brand_logo` (file **public**), `brand_phone`, `brand_address`;
+2. [ ] **Branch** (`docs/rules/branch.md` §5): `company`, **`waste_expense_account`** (Tài khoản hao hụt pha chế — tài khoản chi phí, trống thì không hủy được đơn đã pha, `docs/rules/cancel_prepared.md`), `brand_name`, `brand_logo` (file **public**), `brand_phone`, `brand_address`;
    SePay: `sepay_enabled`, `sepay_va_account`, `sepay_bank_code`, `sepay_webhook_secret` (Secret Key HMAC-SHA256 của webhook bên SePay,
    `docs/rules/sepay.md` §1).
 3. [ ] **Customer khách vãng lai**: Customer Group Individual, không SĐT, không Loyalty Program (`docs/rules/pos_profile.md` §5).
-4. [ ] **POS Profile** (mỗi Branch đúng 1 profile đang bật): `company`, `warehouse`, `selling_price_list`, `currency`, **`branch`**,
+4. [ ] **POS Profile** (mỗi Branch đúng 1 profile đang bật; mode tiền mặt và chuyển khoản dùng **hai tài khoản khác nhau**, `docs/rules/cancel_prepared.md` §4): `company`, `warehouse`, `selling_price_list`, `currency`, **`branch`**,
    `custom_walk_in_customer`, Payments (2 mode ở bước 1), `income_account` (phụ thu topping).
 5. [ ] **User + Role**: thu ngân `POS CASHIER`; pha chế `POS KITCHEN`; quản lý `POS MANAGER` — mỗi user một role, **không gán role đính kèm**
    (quyền đã đủ trong `PERMS`). Quản lý: tick Allow Modules **Stock, Buying, Accounting, MYPOS** (`docs/rules/roles.md` §1).

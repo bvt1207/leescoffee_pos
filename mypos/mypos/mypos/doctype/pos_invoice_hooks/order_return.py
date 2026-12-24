@@ -4,7 +4,8 @@ Quy tắc: docs/rules/returns.md. API: mypos.mypos.api.return_api.
 
 - Đơn được trả: đơn bán đã thu tiền (docstatus 1, status Paid / Credit Note Issued), chưa gộp, thuộc ca đang mở của POS Profile
   (owner = thu ngân của ca, giờ ghi sổ >= giờ mở ca), POS Profile có Mode of Payment loại Cash.
-- Dòng: món không pha chế (custom_send_to_kitchen = 0) luôn trả được; món pha chế (kể cả dòng tặng) chỉ khi đơn đang
+- Đơn "Đã hoàn thành": không trả (2026-12-25). Đơn "Đã làm" còn món pha chế: không trả, dùng "Hủy đơn" (order_waste.py).
+- Dòng: món không pha chế (custom_send_to_kitchen = 0) trả được; món pha chế (kể cả dòng tặng) chỉ khi đơn đang
   "Chưa làm" / "Không thực hiện được". Số lượng <= đã mua - đã trả.
 - Đơn có hàng tặng / đổi điểm / phụ phí Actual khác phụ thu topping: chỉ trả TOÀN BỘ. Còn lại trả một phần được.
 - Tiền hoàn mỗi dòng = net_amount gốc (đã phân bổ giảm hóa đơn) x q / qty gốc + phụ thu topping x q; lần trả cuối = đã thu -
@@ -19,7 +20,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime, now_datetime
 
-from .kitchen_status import KS_PREPARED, KS_RETURNED, KS_TODO, OUTCOME_FAILED, SOLD_STATUSES, is_terminal
+from .kitchen_status import KS_COMPLETED, KS_PREPARED, KS_RETURNED, KS_TODO, OUTCOME_FAILED, SOLD_STATUSES, is_terminal
 
 RETURN_STATE_PARTIAL = "Đã trả một phần"
 RETURN_STATE_FULL = "Đã trả toàn bộ"
@@ -32,6 +33,9 @@ MODE_BLOCKED = "blocked"
 
 GUARD_MSG = _("Chứng từ trả hàng chỉ được tạo từ màn Đơn hàng của MYPOS (nút \"Trả đơn\"), không tạo từ Desk / API khác.")
 LOCKED_KITCHEN_MSG = _("Đã pha chế, không thể trả")
+# Đơn đang "Đã làm" (2026-12-25): khách không lấy / pha nhầm -> "Hủy đơn" (ghi hao hụt), không trả hàng để khỏi hoàn nguyên liệu.
+USE_CANCEL_MSG = _("Đơn đã pha chế, vui lòng dùng Hủy đơn")
+COMPLETED_MSG = _("Đơn đã hoàn thành, không trả được")
 REASON_MAX = 500
 REQUEST_ID_MAX = 64
 
@@ -165,6 +169,18 @@ def _has_other_actual_tax(invoice):
 		for t in invoice.get("taxes") or [])
 
 
+def kitchen_block(invoice, returned=None):
+	"""Lý do trạng thái pha chế chặn trả CẢ ĐƠN ("" = không chặn). Giao diện ẩn hẳn nút "Trả đơn" khi khác rỗng (2026-12-25)."""
+	kitchen = invoice.get("custom_kitchen_status") or KS_TODO
+	if kitchen == KS_COMPLETED:
+		return COMPLETED_MSG + "."
+	if kitchen == KS_PREPARED:
+		left = remaining_qty(invoice, returned)
+		if any(_is_kitchen_line(r) and left[r.name] > 0 for r in invoice.items):
+			return USE_CANCEL_MSG + "."
+	return ""
+
+
 def analyze(invoice):
 	"""Khả năng trả của một đơn (doc POS Invoice đã đọc). Không ném lỗi.
 
@@ -205,7 +221,9 @@ def analyze(invoice):
 	returned = returned_qty_map([invoice.name])
 	result["refunded"] = refunded_total(invoice.name)
 	kitchen = invoice.get("custom_kitchen_status") or KS_TODO
-	kitchen_ok = kitchen in RETURNABLE_KITCHEN_STATUSES
+	# "Không thực hiện được" chỉ trả được món pha chế khi pha chế CHƯA làm: đã từng "Đã làm" (kitchen_done_at) thì nguyên liệu đã dùng.
+	kitchen_ok = kitchen in RETURNABLE_KITCHEN_STATUSES and not (kitchen == OUTCOME_FAILED and invoice.get("kitchen_done_at"))
+	lock_msg = USE_CANCEL_MSG if kitchen == KS_PREPARED else LOCKED_KITCHEN_MSG
 	sizes = _size_labels([row.item_code for row in invoice.items])
 	lines = []
 	for row in invoice.items:
@@ -221,7 +239,7 @@ def analyze(invoice):
 			"remaining_qty": max(left, 0),
 			"returnable_qty": 0 if locked else max(left, 0),
 			"locked": locked,
-			"lock_reason": LOCKED_KITCHEN_MSG if locked else "",
+			"lock_reason": lock_msg if locked else "",
 			"send_to_kitchen": 1 if _is_kitchen_line(row) else 0,
 			"is_free_item": cint(row.get("is_free_item")),
 			"unit_refund": _unit_refund(row),
@@ -230,6 +248,9 @@ def analyze(invoice):
 
 	if not any(ln["remaining_qty"] > 0 for ln in lines):
 		return blocked(_("Đơn đã trả toàn bộ."))
+	kitchen_reason = kitchen_block(invoice, returned)
+	if kitchen_reason:
+		return blocked(kitchen_reason)
 	if not any(ln["returnable_qty"] > 0 for ln in lines):
 		return blocked(_("Đơn đã pha chế ({0}): không còn món nào trả được.").format(kitchen))
 
@@ -286,7 +307,7 @@ def normalize_selection(info, items):
 			frappe.throw(_("Số lượng trả không hợp lệ."))
 		ln = by_row[row]
 		if ln["locked"]:
-			frappe.throw(_("{0}: {1}.").format(ln["item_name"], LOCKED_KITCHEN_MSG))
+			frappe.throw(_("{0}: {1}.").format(ln["item_name"], ln["lock_reason"] or LOCKED_KITCHEN_MSG))
 		if qty > ln["returnable_qty"]:
 			frappe.throw(_("{0}: chỉ còn trả được {1}.").format(ln["item_name"], int(ln["returnable_qty"])))
 		selected[row] = selected.get(row, 0) + int(qty)

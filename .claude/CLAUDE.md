@@ -341,6 +341,12 @@ Quy ưữc: chỉ tick `[x]` sau khi Van duyệt task (mục 9).
       `order_qr_url_check` (43 test). **Đã test Pass** (2026-12-19, 43/43, Van báo Pass; `aa9facf`, `a5e0b72`). Rule: `mypos/docs/deploy.md` §3,
       `mypos/docs/rules/order-qr.md` §1a, §8. Ghi chú: trang trắng iPhone qua ngrok miễn phí = trang cảnh báo ngrok (ERR_NGROK_6024) chèn vào order.js /
       order.css, không sửa app (chẩn đoán 2026-12-19).
+- [x] mypos (vẫn 0.5.0) — hủy đơn "Đã làm" + tạo lại đơn trong một giao dịch, phiếu hao hụt (2026-12-25): `pos_invoice_hooks/order_waste.py`,
+      `pos_api.recreate_prepared_order`; tiền / SePay / điểm / thẻ bàn / đơn /order chuyển sang đơn mới, chênh lệch chỉ tiền mặt; "Hủy không tạo lại"
+      (`cancel_prepared_order`) chỉ quản lý; món pha chế xuất kho bằng Stock Entry Material Issue; "Trả đơn" ẩn + chặn với "Đã hoàn thành", "Đã làm" có món pha chế;
+      TK `Branch.waste_expense_account`. Selfcheck `cancel_prepared_check` (44 test).
+      **Đã test Pass** (2026-12-25, 44/44 + chaos_perms 43/43 + chaos_sepay 72/72, Van báo Pass). Rule: `mypos/docs/rules/cancel_prepared.md`. Tồn đọng: hàng tặng
+      không bị trừ kho khi đóng ca (có từ trước, `mypos/docs/rules/stock.md` §7).
 
 ## 7b. Lộ trình — Giai đoạn mở rộng (app riêng, làm SAU, xem mục 3b)
 

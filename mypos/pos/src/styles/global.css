@@ -340,6 +340,23 @@ body {
 	overflow-y: auto;
 }
 
+/* Hộp hủy đơn "Đã làm": hai nhóm Ghi hao hụt / Hoàn kho. */
+.pos-cancel-group {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.pos-cancel-group__title {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.pos-cancel-group__title--waste {
+	color: var(--pos-warning);
+}
+
 .pos-return__lines {
 	display: flex;
 	flex-direction: column;
@@ -3452,3 +3469,29 @@ button.pos-cart-line__main:hover {
 	color: var(--pos-text);
 }
 
+
+/* Nhãn "Đã hủy" ở đầu chi tiết đơn: không co, không xuống dòng. */
+.pos-tag--nowrap {
+	flex-shrink: 0;
+	align-self: flex-start;
+	white-space: nowrap;
+}
+
+.pos-tag--ok {
+	background: var(--pos-success-soft);
+	color: var(--pos-success);
+}
+
+.pos-return-entry--link .pos-return-entry__chevron {
+	margin-left: auto;
+}
+
+.pos-return-entry--link:hover,
+.pos-return-entry--link:focus-visible {
+	background: var(--pos-border);
+}
+
+.pos-recreate-diff {
+	font-size: 14px;
+	color: var(--pos-text);
+}

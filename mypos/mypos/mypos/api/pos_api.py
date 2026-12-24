@@ -37,7 +37,7 @@ LEVELS = (50, 70, 100)
 from ..doctype.pos_invoice_hooks.kitchen_status import KITCHEN_FLOW, KITCHEN_TERMINAL_STATUSES, SOLD_STATUSES  # noqa: E402
 from ..doctype.pos_invoice_hooks.pos_invoice_hooks import PAYMENT_QR_CLOSED, PAYMENT_WAITING  # noqa: E402
 # Tồn khả dụng + chặn bán vượt tồn (2026-11-29, docs/rules/stock.md).
-from ..doctype.pos_invoice_hooks.stock_availability import cached_snapshot, check_invoice_stock  # noqa: E402
+from ..doctype.pos_invoice_hooks.stock_availability import cached_snapshot, check_invoice_stock, stock_snapshot  # noqa: E402
 # Tên Item Attribute dùng làm size (khớp mypos_menu.py).
 SIZE_ATTRIBUTE = "Size"
 
@@ -612,8 +612,10 @@ def _record_redemption(invoice, points=None):
 	entry.insert(ignore_permissions=True)
 
 
-def _loyalty_info(customer, company, order_total=0, walk_in=None):
+def _loyalty_info(customer, company, order_total=0, walk_in=None, without_invoice=None):
 	"""Thông tin tích điểm của khách; None nếu là khách vãng lai (`walk_in` của POS Profile) hoặc chưa có chương trình.
+
+	without_invoice (xem trước "Tạo lại đơn"): tính điểm như đơn đó đã hủy (trả điểm đã đổi, bỏ điểm đã tích của nó).
 
 	max_redeem_points = min(điểm hiện có, floor(order_total / conversion_factor)).
 	"""
@@ -630,6 +632,10 @@ def _loyalty_info(customer, company, order_total=0, walk_in=None):
 
 	details = get_loyalty_program_details_with_points(customer, loyalty_program=lp, company=company)
 	points = int(flt(details.get("loyalty_points")))
+	if without_invoice:
+		own = frappe.get_all("Loyalty Point Entry", filters={"invoice_type": "POS Invoice", "invoice": without_invoice, "customer": customer},
+			pluck="loyalty_points")
+		points -= int(sum(flt(p) for p in own))
 	cf = flt(frappe.db.get_value("Loyalty Program", lp, "conversion_factor"))
 	by_total = int(flt(order_total) // cf) if cf > 0 else 0
 
@@ -644,7 +650,7 @@ def _loyalty_info(customer, company, order_total=0, walk_in=None):
 	}
 
 
-def _apply_redemption(invoice, customer, company, redeem_points, walk_in=None):
+def _apply_redemption(invoice, customer, company, redeem_points, walk_in=None, without_invoice=None):
 	"""Đổi điểm = giảm thẳng trên Grand Total (gọi sau _build_invoice, trước insert).
 
 	Tổng làm gốc là grand_total SAU Pricing Rule. Không dùng redeem_loyalty_points gốc
@@ -655,7 +661,7 @@ def _apply_redemption(invoice, customer, company, redeem_points, walk_in=None):
 		return
 
 	pre_total = flt(invoice.grand_total)
-	info = _loyalty_info(customer, company, pre_total, walk_in)
+	info = _loyalty_info(customer, company, pre_total, walk_in, without_invoice)
 	if not info:
 		frappe.throw(
 			_("Khách {0} chưa tham gia chương trình tích điểm, không đổi điểm được.").format(customer)
@@ -935,7 +941,7 @@ def create_draft_order(
 	_require_sale_role()
 	return retry_on_lock_conflict(
 		lambda: _create_draft_order_once(
-			items, order_type, customer_name, mode_of_payment, branch_name, price_list, order_note, buzzer, redeem_points
+			items, order_type, customer_name, mode_of_payment, branch_name, price_list, order_note, buzzer, redeem_points,
 		),
 		message="Máy khác vừa tạo đơn cùng lúc. Vui lòng bấm tạo đơn lại.",
 	)
@@ -1036,26 +1042,28 @@ def _create_draft_order_once(
 
 
 @frappe.whitelist()
-def preview_pricing(items, customer=None, price_list=None, redeem_points=0, display=0):
+def preview_pricing(items, customer=None, price_list=None, redeem_points=0, display=0, recreate_of=None):
 	"""Xem trước giá sau CTKM (Pricing Rule) và đổi điểm — dựng hóa đơn trong bộ nhớ, không ghi DB.
 
 	Trả về từng dòng (giá gốc, giá sau luật, % giảm, số tiền tiết kiệm, luật áp dụng,
 	cờ quà tặng) cùng các tổng và mức đổi điểm tối đa theo tổng sau luật.
 	display=1 (màn POS): lưu kết quả đã tính cho màn khách (customer_display_api.touch_cart), không thêm request.
+	recreate_of (giỏ "Tạo lại đơn"): điểm tính như đơn cũ đã hủy; trả thêm `recreate` = {old_amount, amount, difference} (chênh thu / trả tiền mặt).
 	"""
 	_require_sale_role()
+	old = _load_prepared(recreate_of, for_recreate=True) if recreate_of else None
 	rows = _normalize_items(items)
 	if not rows:
 		frappe.throw(_("Chưa chọn món nào để tạo đơn."))
 
-	profile = _get_pos_profile()
+	profile = frappe.get_doc("POS Profile", old.pos_profile) if old else _get_pos_profile()
 	mode = _resolve_mode_of_payment(profile)
 	effective_price_list = _require_price_list(price_list, profile)
 	_require_menu_items(rows, effective_price_list)
 	cust = _resolve_customer(profile, customer)
 
 	capture = {} if cint(display) else None
-	result = _pricing_preview(profile, rows, cust, effective_price_list, mode, redeem_points, capture=capture)
+	result = _pricing_preview(profile, rows, cust, effective_price_list, mode, redeem_points, capture=capture, recreate_of=old)
 	if capture:
 		from .customer_display_api import touch_cart
 
@@ -1063,7 +1071,7 @@ def preview_pricing(items, customer=None, price_list=None, redeem_points=0, disp
 	return result
 
 
-def _pricing_preview(profile, rows, cust, effective_price_list, mode, redeem_points=0, capture=None):
+def _pricing_preview(profile, rows, cust, effective_price_list, mode, redeem_points=0, capture=None, recreate_of=None):
 	"""Lõi của preview_pricing (dùng chung cho POS và web đặt món QR). Không ghi DB.
 
 	capture (dict, tùy chọn): nhận lại hóa đơn tạm + thông tin điểm để dựng màn khách mà không tính lại.
@@ -1073,8 +1081,9 @@ def _pricing_preview(profile, rows, cust, effective_price_list, mode, redeem_poi
 	walk_in = get_walk_in_customer(profile)
 	invoice = _build_invoice(profile, rows, "Take Away", cust, effective_price_list, mode)
 	after_rules = flt(invoice.grand_total)
-	info = _loyalty_info(cust, profile.company, after_rules, walk_in)
-	_apply_redemption(invoice, cust, profile.company, redeem_points, walk_in)
+	old_name = recreate_of.name if recreate_of else None
+	info = _loyalty_info(cust, profile.company, after_rules, walk_in, old_name)
+	_apply_redemption(invoice, cust, profile.company, redeem_points, walk_in, old_name)
 	if capture is not None:
 		capture["invoice"] = invoice
 		capture["loyalty"] = info
@@ -1113,7 +1122,14 @@ def _pricing_preview(profile, rows, cust, effective_price_list, mode, redeem_poi
 		)
 	_apply_gift_names(out_items)
 
+	recreate = {}
+	if recreate_of:
+		old_amount = flt(recreate_of.rounded_total or recreate_of.grand_total)
+		amount = flt(invoice.rounded_total or invoice.grand_total)
+		recreate = {"recreate": {"old_amount": old_amount, "amount": amount, "difference": amount - old_amount}}
+
 	return {
+		**recreate,
 		"items": out_items,
 		"total_before": total_before,
 		"total_discount_rules": total_before - flt(invoice.total),
@@ -1679,11 +1695,14 @@ def _order_conditions(invoice, profile_name, scope, status, shift, from_date=Non
 
 	# Tab "Đã trả" (0.5.0): CHỈ chứng từ trả (is_return = 1, đã submit); mọi tab khác CHỈ đơn bán (is_return = 0).
 	returned = status == "returned"
+	# Tab "Đã hủy" (2026-12-25): CHỈ đơn đã làm bị hủy theo luồng cancel_prepared_order (có thời gian hủy).
+	cancelled = status == "cancelled"
 	cond = (invoice.pos_profile == profile_name) & (invoice.is_return == (1 if returned else 0))
 	if scope == "history":
 		start, end = _history_range(from_date, to_date)
-		cond &= (invoice.docstatus == 1) & invoice.posting_date.between(start, end)
-		if not returned:
+		cond &= invoice.posting_date.between(start, end)
+		cond &= (invoice.docstatus == 2) & invoice.custom_cancelled_at.isnotnull() if cancelled else invoice.docstatus == 1
+		if not (returned or cancelled):
 			cond &= invoice.status.isin(HISTORY_STATUSES)
 	else:
 		if not shift:
@@ -1694,6 +1713,8 @@ def _order_conditions(invoice, profile_name, scope, status, shift, from_date=Non
 		paid = (invoice.docstatus == 1) & invoice.status.isin(SOLD_STATUSES)
 		if returned:
 			cond &= invoice.docstatus == 1
+		elif cancelled:
+			cond &= (invoice.docstatus == 2) & invoice.custom_cancelled_at.isnotnull()
 		elif status == "draft":
 			cond &= draft
 		elif status == "paid":
@@ -1729,7 +1750,7 @@ def _count(invoice, cond):
 def get_orders(status="all", limit=50, scope="shift", from_date=None, to_date=None, search=None, start=0):
 	"""Danh sách đơn cho màn hình Orders (của POS Profile hiện tại).
 
-	status: "all" | "draft" | "paid" | "returned" (chứng từ trả — tab "Đã trả", 0.5.0; cả 2 scope).
+	status: "all" | "draft" | "paid" | "cancelled" (đơn đã làm bị hủy, 2026-12-25) | "returned" (chứng từ trả — tab "Đã trả", 0.5.0; cả 2 scope).
 	scope:
 	- "shift" (mặc định): đơn Draft + Paid của ca đang mở; chưa mở ca -> [].
 	- "history" (chỉ MANAGER): đơn Paid + Consolidated có posting_date trong [from_date, to_date]
@@ -1780,7 +1801,7 @@ def get_orders(status="all", limit=50, scope="shift", from_date=None, to_date=No
 def get_orders_shift(limit=200):
 	"""Orders, Ca hiện tại: 2 danh sách + bộ đếm trong MỘT request (2026-11-25, thay 3 request song song).
 
-	Trả {drafts, paid, returns, summary} — đúng kết quả get_orders(status="draft"/"paid"/"returned") + get_orders_summary(scope="shift").
+	Trả {drafts, paid, returns, cancelled, summary} — đúng kết quả get_orders(status="draft"/"paid"/"returned") + get_orders_summary(scope="shift").
 	`returns` (0.5.0): chứng từ trả của ca (tab "Đã trả"), đi cùng request poll -> số đếm tab cập nhật như các tab khác.
 	"""
 	_require_sale_role()
@@ -1788,6 +1809,7 @@ def get_orders_shift(limit=200):
 		"drafts": get_orders(status="draft", limit=limit),
 		"paid": get_orders(status="paid", limit=limit),
 		"returns": get_orders(status="returned", limit=limit),
+		"cancelled": get_orders(status="cancelled", limit=limit),
 		"summary": get_orders_summary(scope="shift"),
 	}
 
@@ -1833,7 +1855,7 @@ def get_stock_availability():
 def get_orders_summary(scope="shift", from_date=None, to_date=None, search=None):
 	"""Bộ đếm + thông tin ca cho màn Orders (COUNT cùng bộ lọc với get_orders).
 
-	Trả {scope, shift: {name, period_start_date} | None, counts: {draft, paid, returned}, old_drafts,
+	Trả {scope, shift: {name, period_start_date} | None, counts: {draft, paid, returned, cancelled}, old_drafts,
 	from_date, to_date}. old_drafts = đơn Draft của POS Profile thuộc ca trước (trước giờ mở ca
 	hiện tại, hoặc mọi Draft khi chưa mở ca) — chỉ tính cho MANAGER, role khác = 0.
 	"""
@@ -1862,9 +1884,11 @@ def get_orders_summary(scope="shift", from_date=None, to_date=None, search=None)
 	if scope == "history":
 		start, end = _history_range(from_date, to_date)
 		result.update(from_date=str(start), to_date=str(end))
-		result["counts"] = {"draft": 0, "paid": count("paid"), "returned": count("returned")}
+		result["counts"] = {"draft": 0, "paid": count("paid"), "returned": count("returned"),
+			"cancelled": count("cancelled")}
 	else:
-		result["counts"] = {"draft": count("draft"), "paid": count("paid"), "returned": count("returned")}
+		result["counts"] = {"draft": count("draft"), "paid": count("paid"), "returned": count("returned"),
+			"cancelled": count("cancelled")}
 
 	old_drafts = 0
 	if roles["manager"]:
@@ -1939,11 +1963,13 @@ def get_order_detail(invoice_name):
 		}
 		for r in (R.returns_of(invoice.name) if not cint(invoice.get("is_return")) else [])
 	]
-	can_return, return_block_reason = False, ""
+	can_return, return_block_reason, return_hidden = False, "", False
 	is_sale = not cint(invoice.get("is_return"))
 	sale_role = roles["manager"] or roles["cashier"]
 	if sale_role and invoice.docstatus == 1 and is_sale:
 		# Ai được trả (2026-12-07): chủ ca + quản lý (order_rules.return_actor_block), rồi điều kiện đơn (analyze).
+		# "Đã hoàn thành" / "Đã làm" còn món pha chế (2026-12-25): giao diện ẩn hẳn nút + dòng giải thích.
+		return_hidden = bool(R.kitchen_block(invoice, returned))
 		return_block_reason = rules.return_actor_block(invoice, roles) or ""
 		if not return_block_reason:
 			info = R.analyze(invoice)
@@ -1957,6 +1983,15 @@ def get_order_detail(invoice_name):
 	resolve_outcomes = []
 	if sale_role and invoice.docstatus == 1 and is_sale and not rules.resolve_actor_block(invoice, roles):
 		resolve_outcomes = rules.resolve_outcomes(invoice)
+	# Hủy đơn "Đã làm" + đơn liên kết hai chiều (2026-12-25, order_waste.py).
+	from ..doctype.pos_invoice_hooks import order_waste as W
+	from ..doctype.pos_invoice_hooks.kitchen_status import KS_PREPARED
+
+	prepared = invoice.docstatus == 1 and is_sale and invoice.get("custom_kitchen_status") == KS_PREPARED
+	prepared_block = (W.cancel_block(invoice, roles) or "") if prepared and sale_role else ""
+	cancelled_by = invoice.get("custom_cancelled_by") or ""
+	source = invoice.get(W.RECREATED_FIELD)
+	source_status = frappe.db.get_value("POS Invoice", source, "docstatus") if source else None
 
 	return {
 		"name": invoice.name,
@@ -1978,10 +2013,22 @@ def get_order_detail(invoice_name):
 		"returns": returns,
 		"can_return": can_return,
 		"return_block_reason": return_block_reason,
+		"return_hidden": return_hidden,
 		"can_cancel_draft": invoice.docstatus == 0 and is_sale and not cancel_block,
 		"cancel_block_reason": cancel_block,
 		"can_cancel_paid": not paid_cancel_block,
 		"cancel_paid_block_reason": paid_cancel_block or "",
+		"can_cancel_prepared": bool(prepared and sale_role and not prepared_block),
+		"cancel_prepared_block_reason": prepared_block,
+		"prepared_cancel": cint(invoice.get("custom_prepared_cancel")),
+		"prepared_cancel_reason": invoice.get("custom_prepared_cancel_reason") or "",
+		"cancel_note": invoice.get("custom_cancel_note") or "",
+		"cancelled_by_name": (frappe.db.get_value("User", cancelled_by, "full_name") if cancelled_by else "") or cancelled_by,
+		"cancelled_at": str(invoice.get("custom_cancelled_at") or ""),
+		"waste_entry": invoice.get("custom_waste_entry") or "",
+		# Đơn liên kết: {name, docstatus} | None (docstatus để giao diện mở đúng tab).
+		"recreated_from": {"name": source, "docstatus": cint(source_status)} if source_status is not None else None,
+		"recreated_to": W.replacement_of(invoice.name) if is_sale else None,
 		"resolve_outcomes": resolve_outcomes,
 		"order_type": invoice.order_type,
 		"order_channel": invoice.order_channel,
@@ -2006,6 +2053,8 @@ def get_order_detail(invoice_name):
 		"currency": invoice.currency,
 		"items": items,
 		"payments": payments,
+		# Tiền mặt đã trả lại khách khi đơn thay thấp hơn phần chuyển khoản của đơn cũ (order_waste.transfer_payments).
+		"change_amount": flt(invoice.get("change_amount")),
 		"creation": invoice.creation,
 		"order_note": invoice.get("order_note") or "",
 		"discount_amount": flt(invoice.discount_amount),
@@ -2191,6 +2240,288 @@ def cancel_paid_order(invoice_name, reason=None, note=None):
 		"paid_by_bank": cint(paid_by_bank),
 		"message": _("Đã hủy đơn {0}.").format(invoice.name)
 		+ (_(" Đơn trả bằng chuyển khoản: hoàn tiền cho khách làm tay ngoài hệ thống.") if paid_by_bank else ""),
+	}
+
+
+def _load_prepared(invoice_name, lock=False, for_recreate=False):
+	"""Đơn cho luồng hủy "Đã làm": role bán hàng, phạm vi chi nhánh, điều kiện order_waste.cancel_block. Trả doc.
+
+	for_recreate: ca của đơn phải còn mở với MỌI người, kể cả quản trị (đơn mới + tiền phải vào đúng ca đó)."""
+	from ..doctype.pos_invoice_hooks import order_waste as W
+	from ..doctype.pos_invoice_hooks.order_return import lock_invoice
+
+	_require_sale_role()
+	roles = _pos_roles()
+	if lock:
+		lock_invoice(invoice_name)  # không chạy chồng với pha chế / trả đơn / lần hủy khác
+	invoice = frappe.get_doc("POS Invoice", invoice_name)
+	_rules().require_scope(invoice, roles)
+	block = W.cancel_block(invoice, roles)
+	if not block and for_recreate and not _rules().in_open_shift(invoice, _rules().open_shift(invoice.pos_profile)):
+		block = _("Ca của đơn {0} không còn mở: không tạo lại được.").format(invoice.name)
+	if block:
+		frappe.throw(block, title=_("Không hủy được đơn"))
+	return invoice
+
+
+@frappe.whitelist()
+def get_cancel_options(invoice_name):
+	"""Dữ liệu hộp thoại hủy đơn "Đã làm" (2026-12-25, docs/rules/cancel_prepared.md). Chỉ đọc.
+
+	Trả {invoice_name, reasons, amount, bank_amount, currency, can_cancel_only, lines: [{row, item_name, size, qty, is_free_item, kind}]};
+	can_cancel_only = được "Hủy không tạo lại" (chỉ quản lý);
+	kind = "prepared" (đã pha: không hoàn kho, khóa) | "counter" (chọn Hoàn kho / Không hoàn)."""
+	from ..doctype.pos_invoice_hooks import order_waste as W
+
+	invoice = _load_prepared(invoice_name)
+	kinds = W.line_kinds(invoice)
+	sizes = _size_labels([r.item_code for r in invoice.items])
+	lines = [
+		{
+			"row": r.name,
+			"item_code": r.item_code,
+			"item_name": r.item_name,
+			"size": sizes.get(r.item_code, ""),
+			"qty": flt(r.qty),
+			"is_free_item": cint(r.get("is_free_item")),
+			"kind": kinds[r.name],
+		}
+		for r in invoice.items
+	]
+	money = W.refund_parts(invoice)
+	return {
+		"invoice_name": invoice.name,
+		"reasons": list(W.PREPARED_REASONS),
+		"amount": money["amount"],
+		"bank_amount": money["bank"],
+		"currency": invoice.currency,
+		"can_cancel_only": bool(_pos_roles()["manager"]),
+		"lines": _apply_gift_names(lines),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_prepared_order(invoice_name, reason=None, note=None, lines=None, refund_confirmed=0):
+	"""HỦY KHÔNG TẠO LẠI đơn "Đã làm" (khách không lấy gì nữa); món đã pha ghi hao hụt (2026-12-25, docs/rules/cancel_prepared.md).
+
+	- CHỈ quản lý (POS MANAGER trong ca đang mở của chi nhánh, quản trị). Thu ngân / pha chế: chặn; thu ngân dùng recreate_prepared_order.
+	- `lines` = [{row, restock: 0/1}]: chỉ đổi được món không pha chế (mặc định hoàn kho); yêu cầu hoàn món đã pha -> từ chối.
+	- refund_confirmed = 1 bắt buộc: đã hoàn tiền cho khách (tiền mặt lấy từ két, chuyển khoản hoàn tay).
+	- Hủy đơn + Stock Entry hao hụt trong một giao dịch: lỗi bất kỳ -> quay lại hết. Trạng thái đọc lại dưới khóa dòng nên bấm hai lần /
+	  pha chế vừa đổi trạng thái -> từ chối, không có phiếu thứ hai.
+	"""
+	from ..doctype.pos_invoice_hooks import order_waste as W
+
+	_require_sale_role()
+	if not _pos_roles()["manager"]:
+		frappe.throw(_("Chỉ quản lý được hủy đơn đã làm mà không tạo lại đơn."), frappe.PermissionError)
+	reason = W.validate_reason(reason, note)
+	return retry_on_lock_conflict(lambda: _cancel_prepared_once(invoice_name, reason, note, lines, cint(refund_confirmed)))
+
+
+def _cancel_prepared_once(invoice_name, reason, note, lines, refund_confirmed):
+	from ..doctype.pos_invoice_hooks import order_waste as W
+
+	invoice = _load_prepared(invoice_name, lock=True)
+	money = W.refund_parts(invoice)
+	if not refund_confirmed:
+		frappe.throw(_("Hoàn tiền cho khách rồi tích xác nhận trước khi hủy."))
+	frappe.db.savepoint("mypos_cancel_prepared")
+	try:
+		result = W.cancel_prepared(invoice, reason, note, lines)
+		if result["has_prepared"]:
+			W.notify_cancelled(invoice, reason, note)
+	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+		raise  # retry_on_lock_conflict rollback cả giao dịch rồi chạy lại
+	except Exception:
+		# Request HTTP lỗi thì Frappe rollback; savepoint bảo đảm cả khi được gọi trong một giao dịch lớn hơn.
+		frappe.db.rollback(save_point="mypos_cancel_prepared")
+		raise
+	return {
+		"invoice_name": invoice_name,
+		"amount": money["amount"],
+		"bank_amount": money["bank"],
+		**result,
+		"message": _("Đã hủy đơn {0}.").format(invoice_name)
+		+ (_(" Phiếu hao hụt {0}.").format(result["waste_entry"]) if result["waste_entry"] else ""),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def recreate_prepared_order(
+	invoice_name,
+	reason=None,
+	note=None,
+	lines=None,
+	items=None,
+	order_type=None,
+	customer_name=None,
+	price_list=None,
+	order_note=None,
+	buzzer=None,
+	redeem_points=0,
+	expected_difference=None,
+):
+	"""Hủy đơn "Đã làm" và tạo + thanh toán đơn thay trong MỘT giao dịch (2026-12-25, docs/rules/cancel_prepared.md §5).
+
+	- `reason`, `note`, `lines` như cancel_prepared_order; phần còn lại như create_draft_order (giá, khuyến mãi, tồn do server tính).
+	- Tiền đơn cũ chuyển sang đơn mới (order_waste.transfer_payments): chênh lệch chỉ thu / trả bằng tiền mặt. `expected_difference` = số chênh
+	  thu ngân đã thấy; khác số server tính -> từ chối, không làm gì.
+	- Đơn mới thuộc chủ ca của đơn cũ (đóng ca gom theo owner), vào thẳng "Chưa làm" ở màn pha chế.
+	- Lỗi bất kỳ -> quay lại hết, đơn cũ giữ nguyên. Bấm hai lần / hai máy: khóa dòng đơn cũ, lần sau bị từ chối.
+	"""
+	from ..doctype.pos_invoice_hooks import order_waste as W
+
+	_require_sale_role()
+	reason = W.validate_reason(reason, note)
+	order = frappe._dict(items=items, order_type=order_type, customer=customer_name, price_list=price_list, order_note=order_note,
+		buzzer=buzzer, redeem_points=redeem_points)
+	return retry_on_lock_conflict(lambda: _recreate_prepared_once(invoice_name, reason, note, lines, order, expected_difference))
+
+
+def _recreate_prepared_once(invoice_name, reason, note, lines, order, expected_difference):
+	from ..doctype.pos_invoice_hooks import order_waste as W
+	from .customer_order_api import _as_user
+
+	old = _load_prepared(invoice_name, lock=True, for_recreate=True)
+	owner = old.owner  # = chủ ca đang mở (in_open_shift)
+	actor = frappe.session.user
+	frappe.db.savepoint("mypos_recreate_prepared")
+	try:
+		result = W.cancel_prepared(old, reason, note, lines)
+		with _as_user(owner):
+			new, difference = _insert_replacement(old, order, expected_difference)
+		new.add_comment("Info", _("Tạo lại từ đơn {0} (đã hủy: {1}). Bởi {2}.").format(old.name, reason, actor))
+		old.add_comment("Info", _("Tạo lại thành đơn {0}. Bởi {1}.").format(new.name, actor))
+		if result["has_prepared"]:
+			W.notify_cancelled(old, reason, note, replacement=new.name)
+	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+		raise  # retry_on_lock_conflict rollback cả giao dịch rồi chạy lại
+	except Exception:
+		frappe.db.rollback(save_point="mypos_recreate_prepared")
+		raise
+	return {
+		"invoice_name": new.name,
+		"recreated_from": old.name,
+		"amount": flt(new.rounded_total or new.grand_total),
+		"difference": difference,
+		"currency": new.currency,
+		"waste_entry": result["waste_entry"],
+	}
+
+
+def _insert_replacement(old, order, expected_difference):
+	"""Đơn thay cho `old` (đã hủy trong cùng giao dịch): dựng, lưu, nhận tiền của đơn cũ, submit. Trả (doc, chênh lệch)."""
+	from ..doctype.pos_invoice_hooks import order_waste as W
+	from ..doctype.pos_invoice_hooks.order_cancel import CHANNEL_QR
+	from ..doctype.pos_invoice_hooks.stock_availability import submit_shortfall
+
+	rows = _normalize_items(order["items"])
+	if not rows:
+		frappe.throw(_("Chưa chọn món nào để tạo đơn."))
+	if order.order_type not in ORDER_TYPES:
+		frappe.throw(_("Loại đơn không hợp lệ."))
+	profile = frappe.get_doc("POS Profile", old.pos_profile)
+	_require_open_shift(profile)
+	price_list = _require_price_list(order.price_list, profile)
+	_require_menu_items(rows, price_list)
+	is_qr = (old.get("order_channel") or "") == CHANNEL_QR
+	if is_qr and flt(order.redeem_points) > 0:
+		frappe.throw(_("Đơn khách tự đặt qua mã QR không đổi điểm."))
+	# Đơn khách tự đặt: giữ đúng khách để đơn mới hiện trên điện thoại của họ.
+	customer = old.customer if is_qr else _resolve_customer(profile, order.customer)
+	cash = _resolve_mode_of_payment(profile, mode_type="Cash")
+
+	new = _build_invoice(profile, rows, order.order_type, customer, price_list, cash, order.order_note)
+	_apply_redemption(new, customer, profile.company, order.redeem_points, get_walk_in_customer(profile))
+	if is_qr:
+		for field in ("order_channel", "qr_source", "guest_session"):
+			new.set(field, old.get(field))
+	elif order.order_type == "Dine In":
+		new.buzzer = _assign_buzzer(profile, order.buzzer)
+	new.flags[W.RECREATED_FLAG] = old.name
+	new.set(W.RECREATED_FIELD, old.name)
+	# Giao dịch SePay đi theo tiền. payment_code KHÔNG chép: webhook của mã cũ tìm đơn thay qua liên kết (sepay.py).
+	new.transaction_ref = old.get("transaction_ref")
+	new.sepay_payment_log = old.get("sepay_payment_log")
+	check_invoice_stock(new)
+	new.insert(ignore_permissions=True)
+
+	amount = flt(new.rounded_total or new.grand_total)
+	money = W.transfer_payments(old, amount, cash)
+	seen = flt(expected_difference) if expected_difference not in (None, "") else 0.0
+	if abs(seen - money["difference"]) > 0.01:
+		diff = money["difference"]
+		text = frappe.format_value(abs(diff), {"fieldtype": "Currency", "options": "currency"}, currency=new.currency)
+		what = _("thu thêm {0} tiền mặt").format(text) if diff > 0 else _("trả lại khách {0} tiền mặt").format(text) if diff else _("không chênh lệch")
+		frappe.throw(_("Số tiền đã thay đổi: {0}. Kiểm tra lại giỏ rồi xác nhận lại.").format(what), title=_("Chưa tạo lại đơn"))
+	missing = submit_shortfall(new)
+	if missing:
+		frappe.throw(_("Không đủ hàng để tạo lại đơn (thiếu: {0}).").format(", ".join(missing)), title=_("Không đủ hàng"))
+	new.set("payments", money["rows"])
+	if money["change"]:
+		new.account_for_change_amount = money["cash"]["account"]
+	new.save(ignore_permissions=True)
+	new.submit()
+	if abs(flt(new.rounded_total or new.grand_total) - amount) > 0.01 or abs(flt(new.change_amount) - money["change"]) > 0.01:
+		frappe.throw(_("Tiền của đơn mới không khớp, chưa tạo lại đơn. Vui lòng thử lại."))
+	W.keep_change_row(new, money["cash"])
+	return new, money["difference"]
+
+
+@frappe.whitelist()
+def get_recreate_data(invoice_name, lines=None):
+	"""Dữ liệu điền giỏ khi bấm "Tiếp tục tạo lại đơn". CHỈ ĐỌC: đơn cũ chưa bị hủy, chưa có đơn mới.
+
+	`lines` = lựa chọn Hoàn kho / Không hoàn (như recreate_prepared_order). `stock_bonus` {item_code: qty}: món sẽ được hoàn kho khi tạo lại,
+	giỏ cộng vào số còn bán được. Không có giá, giảm giá, hàng tặng: giỏ mới tính lại. Món ngừng bán / ngoài menu / chưa có giá / hết hàng
+	-> `skipped` [{item_name, reason}]."""
+	from ..doctype.mypos_menu.mypos_menu import MYPOSMenu
+	from ..doctype.mypos_option_group.option_resolver import read_line_options
+	from ..doctype.pos_invoice_hooks import order_waste as W
+
+	invoice = _load_prepared(invoice_name, for_recreate=True)
+	not_restocked = W.parse_not_restocked(invoice, lines, W.line_kinds(invoice))
+	bonus = {}
+	for r in invoice.items:
+		if r.name not in not_restocked:
+			bonus[r.item_code] = bonus.get(r.item_code, 0) + flt(r.qty)
+	profile = frappe.get_doc("POS Profile", invoice.pos_profile)
+	price_list = profile.get("selling_price_list") or ""
+	sold = [r for r in invoice.items if not cint(r.get("is_free_item"))]
+	allowed = set(MYPOSMenu.menu_item_codes(price_list))
+	codes = list({r.item_code for r in sold})
+	stock = stock_snapshot(codes, profile.warehouse) if profile.get("warehouse") else {}
+	sizes = _size_labels(codes)
+	out, skipped = [], []
+	for r in sold:
+		size = sizes.get(r.item_code, "")
+		name = f"{r.item_name or r.item_code} ({size})" if size else (r.item_name or r.item_code)
+		info = stock.get(r.item_code) or {}
+		if r.item_code not in allowed or MYPOSMenu.get_price_for_item(r.item_code, price_list) is None:
+			skipped.append({"item_name": name, "reason": _("ngừng bán")})
+		elif cint(info.get("enforce")) and flt(info.get("qty")) + bonus.get(r.item_code, 0) < 1:
+			skipped.append({"item_name": name, "reason": _("hết hàng")})
+		else:
+			options = read_line_options(r.get("options"), r.get("sugar_level"), r.get("ice_level"))
+			out.append({"item_code": r.item_code, "item_name": name, "qty": flt(r.qty),
+				"options": [{"group": o.get("group"), "group_title": o.get("group_title"), "value": o.get("value")} for o in options]})
+	customer = None
+	if not is_walk_in(invoice.pos_profile, invoice.customer) and not cint(frappe.db.get_value("Customer", invoice.customer, "disabled")):
+		customer = {"name": invoice.customer, "customer_name": invoice.customer_name or invoice.customer,
+			"mobile_no": frappe.db.get_value("Customer", invoice.customer, "mobile_number") or ""}
+	return {
+		"invoice_name": invoice.name,
+		"order_type": invoice.order_type,
+		"order_note": invoice.get("order_note") or "",
+		"customer": customer,
+		"order_channel": invoice.get("order_channel") or "",
+		"buzzer": {"name": invoice.buzzer, "buzzer_number": _buzzer_number(invoice.buzzer)} if invoice.get("buzzer") else None,
+		"redeemed_points": int(flt(invoice.get("redeemed_points"))),
+		"amount": flt(invoice.rounded_total or invoice.grand_total),
+		"lines": out,
+		"stock_bonus": bonus,
+		"skipped": skipped,
 	}
 
 

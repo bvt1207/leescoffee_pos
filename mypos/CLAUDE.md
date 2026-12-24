@@ -91,11 +91,16 @@ Nguyên tắc không được vi phạm:
   "Thanh toán thành công" → màn chờ; hủy → màn chờ; tiền về sau đóng: nháp đủ tiền tự xác nhận, đã thu tiền mặt → "Thanh toán trùng" + Notification Log +
   toast thu ngân `get_payment_alerts`; `docs/rules/customer_display.md` §2, `sepay.md` §3d) và **/order lưu ảnh QR** qua server (`download_payment_qr`,
   chép nội dung chuyển khoản; `docs/rules/order-qr.md` §8). Selfcheck `customer_display_qr_check`, `order_qr_download_check` → 42 test.
-  Pending: pha nhầm / khách không nhận, tồn kho topping (topping giữ là phụ thu; `docs/rules/roles.md` §8, `options.md` §9c).
+  Pending: tồn kho topping (topping giữ là phụ thu; pha nhầm / khách không nhận: đã làm 2026-12-25; `docs/rules/roles.md` §8, `options.md` §9c).
 - 2026-12-19 (vẫn 0.5.0): **địa chỉ mã QR đặt món tự động** — không dùng `frappe.utils.get_url` (developer_mode nối `:8002`); lấy từ request của người đã
   đăng nhập đang mở form (X-Forwarded-Proto + Host, cổng chỉ khi trình duyệt dùng); `mypos_public_url` trong site_config chỉ là ghi đè tùy chọn (không bắt
   buộc); tính lại mỗi lần xem / in; localhost vẫn hiện ảnh QR nhưng khóa In, IP mạng riêng cảnh báo; ô `order_url` cũ ẩn trên form. Mở Desk bằng địa chỉ khách vào được (ngrok / tên miền) rồi in; **đẩy lên
   cloud / đổi tên miền → in lại mã QR bằng tên miền thật** (`docs/deploy.md` §3, `docs/rules/order-qr.md` §1a). Selfcheck `order_qr_url_check` → 43 test.
+- 2026-12-25 (vẫn 0.5.0, Van báo Pass 44/44): **hủy đơn "Đã làm" + tạo lại đơn trong một giao dịch** (`pos_invoice_hooks/order_waste.py`, `pos_api.recreate_prepared_order`):
+  tiền đơn cũ chuyển sang đơn mới, chênh lệch chỉ tiền mặt (trả lại = `change_amount`), SePay / điểm / thẻ bàn / đơn /order đi theo; món pha chế ghi hao hụt (Stock
+  Entry Material Issue theo `packed_items`, TK `Branch.waste_expense_account`), món quầy hoàn hoặc "Không hoàn"; "Hủy không tạo lại" (`cancel_prepared_order`) chỉ
+  quản lý; "Trả đơn" chặn + ẩn với "Đã hoàn thành" và "Đã làm" có món pha chế (`docs/rules/cancel_prepared.md`, `returns.md` §1). Selfcheck
+  `cancel_prepared_check` → 44 test. Nâng cấp: migrate + điền TK ở Branch + build + restart. Tồn đọng: hàng tặng không trừ kho khi đóng ca (`stock.md` §7).
 - Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5) — rủi ro đã biết:
   CASHIER phải giữ Create / Submit Sales Invoice và POS Invoice vì ERPNext gộp đơn khi đóng ca + dựng chứng từ trả dưới chính user thu ngân (đã kiểm
   2026-12-07, `docs/rules/roles.md` §2f); muốn thu hẹp cần API đóng ca / trả hàng chạy quyền cao; hoàn chuyển khoản làm tay (Mode of Payment Bank âm) chưa làm; MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);

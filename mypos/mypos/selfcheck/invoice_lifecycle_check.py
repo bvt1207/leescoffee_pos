@@ -273,11 +273,18 @@ def check_invoice_lifecycle():
 		p2 = paid("A1")
 		as_user("K", P.set_kitchen_status, p2, "Đã làm")
 		_r, err = as_user("M", P.cancel_paid_order, p2, "Đặt nhầm")
-		blocked("L5g MANAGER hủy đơn bếp đã làm: chặn (dùng Trả đơn)", err, "chưa làm")
+		blocked("L5g MANAGER hủy đơn bếp đã làm bằng cancel_paid_order: chặn (dùng Hủy đơn, ghi hao hụt)", err, "chưa làm", "hao hụt")
 		_r, err = as_user("SM", P.cancel_paid_order, p2, "Khác")
 		blocked("L5h System Manager thiếu ghi chú cho 'Khác': chặn", err, "nhập ghi chú")
 		_r, err = as_user("SM", P.cancel_paid_order, p2, "Khác", "Sửa sai dữ liệu")
-		passed("L5i System Manager hủy đơn 'Đã làm' (bỏ qua điều kiện, có lý do): được", err, row(p2).docstatus == 2)
+		# 2026-12-25: trước đây quản trị hủy được và nguyên liệu đã pha tự hoàn kho; nay phải đi cancel_prepared_order (cancel_prepared_check).
+		blocked("L5i System Manager hủy đơn 'Đã làm' bằng cancel_paid_order: chặn, đơn còn nguyên", err, "hao hụt")
+		ok("L5i2 đơn 'Đã làm' vẫn docstatus 1", row(p2).docstatus == 1)
+		p2d = paid("A1")
+		as_user("K", P.set_kitchen_status, p2d, "Đã làm")
+		as_user("A1", P.set_kitchen_status, p2d, "Đã hoàn thành")
+		_r, err = as_user("SM", P.cancel_paid_order, p2d, "Khác", "Sửa sai dữ liệu")
+		passed("L5i3 System Manager hủy đơn 'Đã hoàn thành' (bỏ qua điều kiện, có lý do): được như trước", err, row(p2d).docstatus == 2)
 		p3 = paid("A1")
 		as_user("A1", P.set_kitchen_status, p3, "Đã làm")  # bị chặn (CASHIER), đơn vẫn Chưa làm
 		as_user("K", P.set_kitchen_status, p3, "Đã làm")
@@ -304,7 +311,8 @@ def check_invoice_lifecycle():
 		before = SA.available_map([stk], wh)[stk][0]
 		ps = paid("A1", code=stk, qty=2)
 		mid = SA.available_map([stk], wh)[stk][0]
-		_r, err = as_user("SM", P.cancel_paid_order, ps, "Đặt nhầm")
+		# Món quầy: tự "Đã làm" khi thanh toán -> hủy bằng cancel_prepared_order (2026-12-25), mặc định hoàn kho.
+		_r, err = as_user("SM", P.cancel_prepared_order, ps, "Khách đổi ý", refund_confirmed=1)
 		after = SA.available_map([stk], wh)[stk][0]
 		ok("L6a Bán giữ tồn (-2), hủy trả tồn về như cũ", err is None and flt(mid) == flt(before) - 2 and flt(after) == flt(before),
 			f"({before} / {mid} / {after}; {err})")
@@ -314,7 +322,7 @@ def check_invoice_lifecycle():
 			shops["A"]["pos_profile"], users["A1"])
 		names = {d.name for d in data.get("invoices") or []}
 		ok("L6b Đóng ca không gom đơn đã hủy (thanh toán của đơn hủy không tính), vẫn gom đơn còn hiệu lực",
-			not names & {p1, p2, pq, ps} and o1 in names, f"({sorted(names)[:8]})")
+			not names & {p1, p2d, pq, ps} and {o1, p2} <= names, f"({sorted(names)[:8]})")
 
 		print("== L7. Trả hàng: chỉ chủ ca + quản lý ==")
 		t1 = paid("A1", qty=2)

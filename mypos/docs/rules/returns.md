@@ -57,15 +57,19 @@
   mở** của POS Profile (`owner` = thu ngân của ca, giờ ghi sổ ≥ giờ mở ca), POS Profile có Mode of Payment loại **Cash**.
   Ca đã đóng / đơn đã gộp → "xử lý trả hàng ngoài MYPOS (kế toán)". Không có ca mở → chặn.
 
+- **Chặn cả đơn theo trạng thái pha chế (2026-12-25, `order_return.kitchen_block`)**: "Đã hoàn thành" (kể cả đơn chỉ món quầy) và "Đã làm" còn món pha chế
+  (dùng "Hủy đơn", `cancel_prepared.md`). Màn Đơn hàng ẩn hẳn nút "Trả đơn", không có dòng giải thích (`return_hidden`). Chứng từ trả đã có không đổi.
+
 ## 2. Dòng được trả (theo từng dòng)
 
 | Dòng | Điều kiện |
 |---|---|
-| Không pha chế (`custom_send_to_kitchen = 0`: bánh, chai nước) | Luôn trả được (kể cả đơn đã pha chế / đã hoàn thành) |
+| Không pha chế (`custom_send_to_kitchen = 0`: bánh, chai nước) | Trả được, trừ khi cả đơn bị chặn (§1) |
 | Pha chế (cờ khác 0, kể cả dòng tặng) | Chỉ khi `custom_kitchen_status` của đơn ∈ {**Chưa làm**, **Không thực hiện được**} |
 
 - Không có trạng thái "đang làm": pha chế bấm thẳng Chưa làm → Đã làm. "Đã làm" / "Đã hoàn thành" / "Khách không nhận" → dòng pha chế khóa,
   hiện mờ "Đã pha chế, không thể trả".
+- "Không thực hiện được" chỉ trả được món pha chế khi bếp CHƯA bấm "Đã làm" (`kitchen_done_at` trống): đã pha thì không hoàn nguyên liệu.
 - Số lượng ≤ đã mua − đã trả (`returned_qty_map`, gom theo `pos_invoice_item` của chứng từ trả đã submit). Trả nhiều lần được.
 
 ## 3. Loại đơn và tiền hoàn

@@ -6,11 +6,13 @@ import type { BuzzerOption } from "../types";
 type Props = {
 	open: boolean;
 	selected: string | null;
+	/** Đơn đang được tạo lại: thẻ khách cầm vẫn chọn được dù đơn cũ còn giữ. */
+	ownOrder?: string;
 	onClose: () => void;
 	onPick: (buzzer: BuzzerOption) => void;
 };
 
-export default function BuzzerPicker({ open, selected, onClose, onPick }: Props) {
+export default function BuzzerPicker({ open, selected, ownOrder, onClose, onPick }: Props) {
 	const [list, setList] = useState<BuzzerOption[]>([]);
 	const [error, setError] = useState("");
 
@@ -18,12 +20,13 @@ export default function BuzzerPicker({ open, selected, onClose, onPick }: Props)
 	// lib/changes.ts) + lưới an toàn. Trước 2026-11-25: get_buzzers mỗi 5 giây khi modal mở.
 	const load = useCallback(async () => {
 		try {
-			setList((await api.getBuzzers()) || []);
+			const rows = (await api.getBuzzers()) || [];
+			setList(rows.map((b) => (ownOrder && b.used_by === ownOrder ? { ...b, available: true } : b)));
 			setError("");
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		}
-	}, []);
+	}, [ownOrder]);
 	usePosRefresh(load, { enabled: open });
 
 	useEffect(() => {

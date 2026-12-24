@@ -86,6 +86,7 @@ Payload theo format SePay: `content`/`code`, `transferAmount`, `id`/`referenceCo
    `payment_status = "Đã thanh toán"` VÀ `transaction_ref == id` (id khác rỗng) → `{success, already_processed, invoice_name}`.
    Còn lại (giao dịch thứ hai cùng mã, đơn đã thu tiền mặt) → Error Log "SePay: giao dịch cho đơn đã submit, cần đối soát",
    trả `{success: True, needs_review: True, message}` (không `already_processed`, không invoice_name/dữ liệu khách).
+4c'. Đơn đã hủy nhưng được **tạo lại** (2026-12-25, `cancel_prepared.md` §4): xét tiếp trên đơn thay cuối chuỗi (`order_waste.final_replacement`) theo 4b, không vào 4c.
 4c. Đơn đã hủy (docstatus 2, 2026-11-23 — ĐÃ TEST PASS `0553fd2`): `_record_late_payment` — khóa dòng; `transaction_id` đã có trong
    `custom_late_payment_ref` → trả cùng phản hồi, không ghi thêm (idempotent). Ngược lại: `custom_late_payment = 1`, nối mã vào `custom_late_payment_ref`
    (≤ 140 ký tự), nối giao dịch vào `sepay_payment_log` (50 mục cuối), Comment "Tiền về sau khi hủy…", Error Log, `notify_profile_managers(...,

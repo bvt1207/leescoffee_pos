@@ -91,6 +91,13 @@ def zz_test_shop(action="create", tag=None, open_shift=True, quiet=False):
 			for dt in ("POS Closing Entry", "POS Opening Entry"):
 				for n in frappe.get_all(dt, filters={"pos_profile": ["in", list(profiles)]}, pluck="name", order_by="creation desc"):
 					delete(dt, n, cancel=True)
+		# Stock Entry thật của món thử (nhập tồn, phiếu hao hụt — 2026-12-25): sau khi xóa đơn (Link), trước khi xóa Item. Mới nhất trước.
+		entries = frappe.get_all("Stock Entry Detail", filters={"item_code": ["like", f"{t}-%"]}, pluck="parent", distinct=True)
+		for n in frappe.get_all("Stock Entry", filters={"name": ["in", entries or [""]]}, pluck="name", order_by="creation desc"):
+			delete("Stock Entry", n, cancel=True)
+			for ledger in ("Stock Ledger Entry", "GL Entry"):
+				retry_deadlock(frappe.db.delete, ledger, {"voucher_type": "Stock Entry", "voucher_no": n})
+			retry_deadlock(frappe.db.delete, "Repost Item Valuation", {"voucher_type": "Stock Entry", "voucher_no": n})
 		for dt in ("MYPOS Order QR", "MYPOS Buzzer"):
 			for n in frappe.get_all(dt, filters={"branch": t}, pluck="name"):
 				delete(dt, n)
@@ -149,7 +156,9 @@ def zz_test_shop(action="create", tag=None, open_shift=True, quiet=False):
 			("Mode of Payment", "name", "ZZTEST%"), ("MYPOS Menu", "name", "ZZTEST%"), ("Pricing Rule", "title", "ZZTEST%"),
 			("MYPOS Option Group", "title", "ZZTEST%"), ("MYPOS Buzzer", "name", "ZZT%"), ("MYPOS Banner", "title", "ZZTEST%"),
 			("User", "name", "zz.test.%"), ("POS Invoice", "pos_profile", "ZZTEST%"),
-			("Product Bundle", "new_item_code", "ZZTEST%"), ("Bin", "item_code", "ZZTEST%"),
+			("Product Bundle", "new_item_code", "ZZTEST%"), ("Stock Entry Detail", "item_code", "ZZTEST%"),
+			("Stock Ledger Entry", "item_code", "ZZTEST%"), ("GL Entry", "account", "ZZTEST%"), ("Account", "name", "ZZTEST%"),
+			("Cost Center", "name", "ZZTEST%"), ("Bin", "item_code", "ZZTEST%"),
 			("POS Opening Entry", "pos_profile", "ZZTEST%"), ("POS Closing Entry", "pos_profile", "ZZTEST%"),
 		]
 		total = 0

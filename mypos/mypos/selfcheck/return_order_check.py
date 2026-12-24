@@ -244,8 +244,8 @@ def check_return_order():
 		as_user(mgr_a, P.set_kitchen_status, n3, "Đã làm")
 		frappe.db.commit()
 		opt = as_user(mgr_a, RA.get_return_options, n3)
-		ok("R3 'Đã làm': mode blocked, dòng TS khóa 'Đã pha chế, không thể trả'", opt["mode"] == "blocked"
-			and opt["lines"][0]["locked"] and opt["lines"][0]["lock_reason"] == R.LOCKED_KITCHEN_MSG, str(opt["mode"]))
+		ok("R3 'Đã làm': mode blocked, dòng TS khóa 'vui lòng dùng Hủy đơn'", opt["mode"] == "blocked"
+			and opt["lines"][0]["locked"] and opt["lines"][0]["lock_reason"] == R.USE_CANCEL_MSG, str(opt["mode"]))
 		bad, msg = fails(mgr_a, RA.return_order, n3, [{"row": rows_of(n3)[TS], "qty": 1}], "x", frappe.generate_hash(length=24))
 		ok("R3 server từ chối trả món đã pha chế", bad, msg)
 		det = as_user(mgr_a, P.get_order_detail, n3)
@@ -255,13 +255,22 @@ def check_return_order():
 		n4 = paid(A, [L(TS), L(c["STK"])])
 		as_user(mgr_a, P.set_kitchen_status, n4, "Đã làm")
 		frappe.db.commit()
+		# 2026-12-25: đơn "Đã làm" có món pha chế không trả được món nào (trước: vẫn trả riêng STK) -> dùng "Hủy đơn".
 		opt = as_user(mgr_a, RA.get_return_options, n4)
-		lk = {x["item_code"]: x["locked"] for x in opt["lines"]}
-		ok("R4 hỗn hợp: TS khóa, STK mở", opt["mode"] == "partial" and lk == {TS: True, c["STK"]: False}, str(lk))
-		bad, msg = fails(mgr_a, RA.return_order, n4, [{"row": rows_of(n4)[TS], "qty": 1}], "x", frappe.generate_hash(length=24))
-		ok("R4 trả TS (đã pha chế) bị từ chối", bad, msg)
-		res = ret(mgr_a, n4, {c["STK"]: 1})
-		ok("R4 trả STK được: -10.000", round(res["refund"]) == 10000 and doc(n4).custom_kitchen_status == "Đã làm", str(res))
+		ok("R4 hỗn hợp 'Đã làm': chặn cả đơn", opt["mode"] == "blocked" and "dùng Hủy đơn" in (opt.get("reason") or ""), str(opt))
+		for code in (TS, c["STK"]):
+			bad, msg = fails(mgr_a, RA.return_order, n4, [{"row": rows_of(n4)[code], "qty": 1}], "x", frappe.generate_hash(length=24))
+			ok(f"R4 trả riêng {'món pha chế' if code == TS else 'món quầy'}: từ chối", bad, msg)
+		# Đơn "Đã làm" CHỈ có món quầy: trả như cũ. "Đã hoàn thành": không trả được, kể cả món quầy; giao diện ẩn nút.
+		n4b = paid(A, [L(c["STK"], 2)])
+		res = ret(mgr_a, n4b, {c["STK"]: 1})
+		ok("R4 'Đã làm' chỉ món quầy: trả được -10.000", round(res["refund"]) == 10000, str(res))
+		n4c = paid(A, [L(c["STK"])])
+		as_user(mgr_a, P.set_kitchen_status, n4c, "Đã hoàn thành")
+		frappe.db.commit()
+		det = as_user(mgr_a, P.get_order_detail, n4c)
+		bad, msg = fails(mgr_a, RA.return_order, n4c, [{"row": rows_of(n4c)[c["STK"]], "qty": 1}], "x", frappe.generate_hash(length=24))
+		ok("R4 'Đã hoàn thành' chỉ món quầy: chặn, ẩn nút", bad and "hoàn thành" in msg and det["return_hidden"] and not det["can_return"], msg)
 
 		# R5 Không thực hiện được / Khách không nhận
 		n5 = paid(A, [L(TS)])
