@@ -16,8 +16,8 @@
 | `sepay_payment_log` | Small Text | JSON log webhook |
 | `redeemed_points` | Int (read only) | Điểm Loyalty đã đổi; `on_submit` ghi Loyalty Point Entry âm qua `pos_api._record_redemption` |
 | `custom_cancel_reason` | Small Text (read only, hiện khi docstatus 2) | Lý do hủy Draft, tiền tố Thủ công / Tự động (2026-11-23, `roles.md` §2c) |
-| `custom_late_payment` | Check (bộ lọc chuẩn) | Có tiền chuyển khoản về sau khi đơn đã hủy (`sepay.md` §3) |
-| `custom_late_payment_ref` | Data | Mã giao dịch tiền về sau hủy (phân cách dấu phẩy, chống ghi trùng) |
+| `custom_late_payment` | Check (ẩn từ 2026-12-25, §2.1b) | Có tiền chuyển khoản về sau khi đơn đã hủy (`sepay.md` §3) |
+| `custom_late_payment_ref` | Data (ẩn từ 2026-12-25) | Mã giao dịch tiền về sau hủy (phân cách dấu phẩy, chống ghi trùng) |
 
 ## 2. Lifecycle Rules
 
@@ -62,6 +62,18 @@ ACC-PSINV-2026-00088). Hằng giá trị ở `pos_invoice_hooks.py` (`PAYMENT_UN
   Điều kiện "chưa có kitchen status" = giá trị "" HOẶC "Chưa làm" (Frappe gán sẵn lựa chọn đầu "Chưa làm" cho đơn nháp mới).
 - **Sử dụng `doc.db_set()`** để update DB ngay trong transaction (tránh race condition).
 - Dùng để khởi tạo vòng đời pha chế sau khi thanh toán thành công.
+
+### 2.1b Ô lọc trên danh sách POS Invoice (Desk, 2026-12-25)
+
+- **"Trạng thái pha chế"**: ô lọc chỉ có Chưa làm / Đã làm / Đã hoàn thành (`KITCHEN_OPTIONS` trong `public/js/pos_invoice_list.js`). Field vẫn giữ
+  "Khách không nhận", "Không thực hiện được", "Đã trả hàng" (code đang ghi): lọc các giá trị này bằng nút "Filter".
+- Chọn ô này thì điều kiện gửi server kèm `is_return = 0`: phiếu trả ghi "Chưa làm" trong database (Frappe tự gán lựa chọn đầu của Select) nhưng không cần
+  pha nên không hiện. Bỏ chọn ô → bỏ luôn điều kiện này. Muốn xem phiếu trả: nút "Filter" → Is Return.
+- **"Có tiền về sau khi hủy"** (`custom_late_payment`, `custom_late_payment_ref`): ẩn khỏi thanh lọc và form; field, dữ liệu, Comment và thông báo cho
+  quản lý (`sepay.md` §3) giữ nguyên. Trình duyệt còn nhớ bộ lọc cũ này → bỏ qua, không lọc ngầm.
+- Màn hẹp hơn 1700px: thu nhẹ chữ tên ô "Trạng thái pha chế" để không bị cắt; bề rộng và vị trí các ô không đổi.
+- Các ô khác (ID, Customer, Customer Name, Mã QR đặt món, POS Profile, Company, Status, Trả hàng, Lý do hủy, Hủy sau pha chế) là ô chuẩn của Frappe.
+- Kiểm: `pos_invoice_filter_check`.
 
 ### 2.2 Thẻ bàn (MYPOS Buzzer) — Dine In only — ĐÃ TEST PASS trên bench DEV (`f2236b4`, `adcb92d`, `3736f85`, `4712d68`)
 

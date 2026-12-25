@@ -266,13 +266,13 @@ def check_draft_cancel(pos_profile=None, item_code=None, mode_of_payment=None, p
 		blocked("3a Lý do rỗng -> từ chối", err, "chọn lý do")
 		_r, err = as_user("A", P.cancel_draft_order, d1, 0, "Khác", "")
 		blocked("3b 'Khác' thiếu ghi chú -> từ chối", err, "nhập ghi chú")
-		_r, err = as_user("A", P.cancel_draft_order, d1, 0, "Đặt nhầm")
-		ok("3c Lý do hợp lệ -> đơn CÒN, Cancelled, lý do 'Thủ công: Đặt nhầm'",
-			err is None and is_cancelled(d1, "Thủ công: Đặt nhầm"), f"({err or inv(d1)})")
+		_r, err = as_user("A", P.cancel_draft_order, d1, 0, "Nhập sai đơn")
+		ok("3c Lý do hợp lệ -> đơn CÒN, Cancelled, lý do 'Thủ công: Nhập sai đơn'",
+			err is None and is_cancelled(d1, "Thủ công: Nhập sai đơn"), f"({err or inv(d1)})")
 		good, bad = children_cancelled(d1)
 		ok("3c2 Bảng con của đơn cũng docstatus 2", good, f"({bad})")
 		ok("3c3 Comment 'Hủy đơn' ghi người hủy A", any("Hủy đơn" in (c or "") and users["A"] in (c or "") for c in comments(d1)))
-		_r, err = as_user("A", P.cancel_draft_order, d1, 0, "Đặt nhầm")
+		_r, err = as_user("A", P.cancel_draft_order, d1, 0, "Nhập sai đơn")
 		blocked("3c4 Hủy lại đơn đã hủy -> từ chối", err, "đã thanh toán")
 		_r, err = as_user("A", P.pay_cash, d1)
 		blocked("3c5 Thu tiền đơn đã hủy -> từ chối", err, "không ở trạng thái draft")

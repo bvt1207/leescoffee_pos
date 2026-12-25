@@ -2231,6 +2231,7 @@ def cancel_paid_order(invoice_name, reason=None, note=None):
 		flt(p.amount) and frappe.db.get_value("Mode of Payment", p.mode_of_payment, "type") == "Bank" for p in invoice.payments
 	)
 	invoice.flags[OC.CANCEL_REASON_FLAG] = OC.cancel_text(OC.SOURCE_MANUAL_PAID, reason, note)
+	invoice.flags[OC.CANCEL_CHOICE_FLAG] = reason
 	invoice.flags.ignore_permissions = True
 	invoice.cancel()
 	return {

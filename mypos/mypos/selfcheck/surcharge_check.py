@@ -259,7 +259,7 @@ def check_option_surcharge(mode_of_payment=None, price_list=None, esp1=None,
 				and flt(rows[0].tax_amount) == t10_now and rows[0].docstatus == 2
 
 		_p, h1 = run_case("H0 tạo đơn để hủy", [L(1, top(T10))], 59000)
-		P.cancel_draft_order(h1.name, 1, "Đặt nhầm")
+		P.cancel_draft_order(h1.name, 1, "Nhập sai đơn")
 		ok(f"H1 cancel_draft_order: đơn Cancelled, 1 dòng phụ thu {money(t10_now)} (docstatus 2), không nhân đôi",
 			cancelled_with_surcharge(h1.name))
 		_p, h2 = run_case("H2 tạo đơn để job hủy", [L(1, top(T10))], 59000)

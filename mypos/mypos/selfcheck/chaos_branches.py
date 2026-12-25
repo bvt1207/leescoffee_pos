@@ -58,7 +58,7 @@ def check_chaos_branches():
 			c.note("A3b'", f"X tạo đơn ở B trong ca B: {(r or {}).get('invoice_name') or err_text(e)}; resolve_pos_profile_name của X = "
 				f"{frappe.get_all('POS Profile User', filters={'user': c.uid('X'), 'default': 1}, pluck='parent')}")
 			if r:
-				c.as_user("X", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+				c.as_user("X", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 		for sh in (xa, xb):
 			if sh:
 				_ce, e = c.close("X", sh)
@@ -157,7 +157,7 @@ def check_chaos_branches():
 		b_todo = c.sell("CB", "B", done=False, items=[{"item_code": B["item_options"], "qty": 1, "options": []}])
 		cases = [
 			("pay_cash nháp B", "CA", P.pay_cash, (b_draft,)),
-			("cancel_draft_order nháp B", "CA", P.cancel_draft_order, (b_draft, 1, "Đặt nhầm", None)),
+			("cancel_draft_order nháp B", "CA", P.cancel_draft_order, (b_draft, 1, "Nhập sai đơn", None)),
 			("generate_qr nháp B", "CA", P.generate_qr, (b_draft,)),
 			("get_order_detail đơn B", "CA", P.get_order_detail, (b_paid,)),
 			("set_kitchen_status đơn B", "CA", P.set_kitchen_status, (b_todo, "Đã làm")),
@@ -184,14 +184,14 @@ def check_chaos_branches():
 		c.ok("A2d CA tạo đơn ở A nhưng gửi Price List của B (rẻ hơn) -> chặn / vẫn tính giá Price List của A", e is not None or amt == 30000,
 			f"đơn {(r or {}).get('invoice_name')} giá {amt} ({err_text(e)})")
 		if r:
-			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 		pv, e = c.as_user("CA", P.preview_pricing, frappe.as_json([{"item_code": A["item"], "qty": 1, "options": []}]), None, B["price_list"])
 		c.ok("A2e preview_pricing với Price List của B -> chặn / giá A", e is not None or flt((pv or {}).get("grand_total")) == 30000,
 			f"{(pv or {}).get('grand_total')} ({err_text(e)})")
 		r, e = c.draft("CA", "A", items=[{"item_code": B["item"], "qty": 1, "options": []}], price_list=B["price_list"])
 		c.ok("A2f CA bán món của menu B (không có trong menu A) -> chặn", e is not None, f"{(r or {}).get('invoice_name')} ({err_text(e)})")
 		if r:
-			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 		cfg, e = c.as_user("CA", P.get_pos_config, B["branch"])
 		c.ok("A2g A2h: CA gọi get_pos_config(branch_name=B) -> chặn", cfg is None and isinstance(e, frappe.PermissionError), err_text(e))
 		cfg_own, e = c.as_user("CA", P.get_pos_config, A["branch"])
@@ -201,7 +201,7 @@ def check_chaos_branches():
 		bz, e = c.as_user("CA", P.get_buzzers, B["branch"])
 		c.ok("A2h CA xem thẻ bàn của chi nhánh B (get_buzzers(branch_name=B)) -> chặn", e is not None,
 			f"trả {len(bz or [])} thẻ của B" if bz is not None else err_text(e))
-		c.as_user("CB", P.cancel_draft_order, b_draft, 0, "Đặt nhầm", None)
+		c.as_user("CB", P.cancel_draft_order, b_draft, 0, "Nhập sai đơn", None)
 
 		print("== A4. Thẻ bàn ==")
 		num = frappe.db.get_value("MYPOS Buzzer", A["buzzers"][0], "buzzer_number")
@@ -222,7 +222,7 @@ def check_chaos_branches():
 		c.ok("A4c 2 đơn cùng thẻ bàn ở A -> đơn thứ 2 bị chặn", r1 and e2 is not None, f"{err_text(e1)} / {err_text(e2)}")
 		for r in (r1, r2):
 			if r:
-				c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+				c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 
 		def dine_job(buzzer):
 			def _f():
@@ -235,7 +235,7 @@ def check_chaos_branches():
 		c.ok("A4d 2 đơn song song cùng thẻ bàn -> chỉ 1 đơn giữ thẻ", len(held) == 1,
 			f"{held} / {[(k, v[0], err_text(v[1]) if v[0] != 'ok' else v[1]) for k, v in out.items()]}")
 		for n in held:
-			c.as_user("CA", P.cancel_draft_order, n, 0, "Đặt nhầm", None)
+			c.as_user("CA", P.cancel_draft_order, n, 0, "Nhập sai đơn", None)
 
 		print("== A6. Đóng ca khi còn đơn dở ==")
 		r, e = c.draft("CA", "A")
@@ -321,7 +321,7 @@ def check_chaos_branches():
 			if r:
 				_p, e2 = c.pay_cash("CB", r["invoice_name"])
 				c.note("A6f'", f"thu tiền đơn trong ca hôm qua: {err_text(e2)}")
-				c.as_user("CB", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+				c.as_user("CB", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 			ce, e = c.close("CB", old)
 			c.ok("A6g đóng ca mở từ hôm qua (qua ngày) -> được", ce is not None, err_text(e))
 		c.integrity("A", ["A", "B", "C"])

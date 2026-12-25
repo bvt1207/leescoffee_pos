@@ -333,7 +333,7 @@ def check_cancel_prepared():
 		blocked("W5b Dòng của đơn khác: từ chối", err, "không thuộc đơn")
 		_r, err = cancel(o5, reason="")
 		blocked("W5c Thiếu lý do: chặn", err, "chọn lý do")
-		_r, err = cancel(o5, reason="Đặt nhầm")
+		_r, err = cancel(o5, reason="Nhập sai đơn")
 		blocked("W5d Lý do ngoài danh sách: chặn", err, "chọn lý do")
 		_r, err = cancel(o5, reason="Khác", note="  ")
 		blocked("W5e 'Khác' thiếu ghi chú: chặn", err, "nhập ghi chú")
@@ -352,7 +352,7 @@ def check_cancel_prepared():
 		_r, err = cancel(o5, "MB")
 		blocked("W5h Quản lý chi nhánh khác: chặn", err, exc=frappe.DoesNotExistError)
 		for key in ("M", "Administrator"):
-			_r, err = as_user(key, P.cancel_paid_order, o5, "Đặt nhầm")
+			_r, err = as_user(key, P.cancel_paid_order, o5, "Nhập sai đơn")
 			blocked(f"W5i {key} dùng cancel_paid_order cho đơn 'Đã làm': chặn", err, "hao hụt")
 		ok("W5j Sau các lần bị chặn: đơn và tồn không đổi", doc(o5).docstatus == 1 and snap() == a)
 
@@ -449,12 +449,12 @@ def check_cancel_prepared():
 		print("== W9. 'Chưa làm' và 'Đã hoàn thành' như trước ==")
 		a = snap()
 		o9 = paid([(code["DRK"], 1), (code["WTR"], 1)], prepared=False)
-		_r, err = as_user("A1", P.cancel_paid_order, o9, "Đặt nhầm")
+		_r, err = as_user("A1", P.cancel_paid_order, o9, "Nhập sai đơn")
 		blocked("W9a 'Chưa làm': thu ngân vẫn không hủy được đơn đã thanh toán", err, "chỉ quản lý")
-		_r, err = as_user("M", P.cancel_paid_order, o9, "Đặt nhầm")
+		_r, err = as_user("M", P.cancel_paid_order, o9, "Nhập sai đơn")
 		d9 = doc(o9)
-		passed("W9b 'Chưa làm': quản lý hủy bằng luồng cũ, hoàn đủ, không cờ / lý do mới / phiếu", err, d9.docstatus == 2 and snap() == a
-			and not d9.custom_prepared_cancel and not d9.custom_prepared_cancel_reason and not d9.custom_cancelled_at and not entries_of(o9))
+		passed("W9b 'Chưa làm': quản lý hủy bằng luồng cũ, hoàn đủ, có 'Lý do hủy', không cờ / phiếu", err, d9.docstatus == 2 and snap() == a
+			and not d9.custom_prepared_cancel and d9.custom_prepared_cancel_reason == "Nhập sai đơn" and not d9.custom_cancelled_at and not entries_of(o9))
 		dead.append(o9)
 		o9r = paid([(code["DRK"], 1)], prepared=False)
 		opt = must("A1", RA.get_return_options, o9r)
@@ -595,8 +595,9 @@ def check_cancel_prepared():
 		meta = frappe.get_meta("POS Invoice")
 		std = [f.fieldname for f in meta.fields if f.in_standard_filter]
 		i = std.index("custom_kitchen_status")
-		ok("W12c Thanh lọc: hai ô mới ngay sau 'Trạng thái pha chế', ô cũ còn đủ",
-			std[i + 1:i + 3] == ["custom_prepared_cancel", "custom_prepared_cancel_reason"] and {"pos_profile", "custom_late_payment"} <= set(std), str(std))
+		# 2026-12-25: ô tích "Có tiền về sau khi hủy" đã bỏ khỏi thanh lọc (field + thông báo cho quản lý còn).
+		ok("W12c Thanh lọc: hai ô mới ngay sau 'Trạng thái pha chế', ô cũ còn đủ, không còn 'Có tiền về sau khi hủy'",
+			std[i + 1:i + 3] == ["custom_prepared_cancel", "custom_prepared_cancel_reason"] and "pos_profile" in std and "custom_late_payment" not in std, str(std))
 		ok("W12d Mọi field mới: chỉ đọc, không chép khi nhân bản", all(meta.get_field(f).read_only and meta.get_field(f).no_copy
 			for f in (*W.CANCEL_FIELDS, W.RECREATED_FIELD)))
 		flagged = {n for n in dead if doc(n).custom_prepared_cancel}

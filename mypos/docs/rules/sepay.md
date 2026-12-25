@@ -91,6 +91,7 @@ Payload theo format SePay: `content`/`code`, `transferAmount`, `id`/`referenceCo
    `custom_late_payment_ref` → trả cùng phản hồi, không ghi thêm (idempotent). Ngược lại: `custom_late_payment = 1`, nối mã vào `custom_late_payment_ref`
    (≤ 140 ký tự), nối giao dịch vào `sepay_payment_log` (50 mục cuối), Comment "Tiền về sau khi hủy…", Error Log, `notify_profile_managers(...,
    fallback_all=True)`. Trả `{success: True, needs_review: True, message}`. Không thanh toán lại / không mở lại đơn. Không có `transaction_id` → không chống trùng được.
+   Từ 2026-12-25 hai field `custom_late_payment*` ẩn trên form và thanh lọc; quản lý biết qua thông báo + Comment trên đơn.
 5. Đơn Draft: **luôn đi tiếp** (khớp số tiền → ghi payments → submit). Không có nhánh trả sớm nào cho Draft.
    `id` đã nằm ở `transaction_ref` của đơn khác chỉ ghi Error Log "SePay: transaction_id đã có trên đơn khác".
    (Lỗi 2026-11-14, LCNH-00279: nhánh cũ "id đã dùng ở đơn khác → already_processed" làm đơn Draft không được

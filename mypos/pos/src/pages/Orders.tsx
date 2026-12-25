@@ -28,7 +28,7 @@ const HISTORY_PAGE = 100;
 const SEARCH_DEBOUNCE_MS = 350;
 /** Lý do hủy đơn (nháp + đã thanh toán, 2026-12-07) — khớp order_cancel.MANUAL_REASONS ở backend (pos_invoice_hooks/order_cancel.py).
  * "Khác" bắt buộc ghi chú. */
-const CANCEL_REASONS = ["Khách đổi ý", "Đặt nhầm", "Khách không lấy", "Nhập sai đơn đã thanh toán", "Khác"] as const;
+const CANCEL_REASONS = ["Nhập sai đơn", "Khách đổi ý", "Khác"] as const;
 const REASON_OTHER = "Khác";
 /** Thẻ đơn hiện nhãn "Tự hủy sau …" khi còn ít hơn số phút này. */
 const AUTO_CANCEL_WARN_MINUTES = 30;

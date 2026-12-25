@@ -233,14 +233,14 @@ def check_invoice_lifecycle():
 
 		print("== L4. Hủy đơn nháp ==")
 		d1 = draft("A1")
-		_r, err = as_user("A2", P.cancel_draft_order, d1, 0, "Đặt nhầm")
+		_r, err = as_user("A2", P.cancel_draft_order, d1, 0, "Nhập sai đơn")
 		blocked("L4a CASHIER không phải người tạo / chủ ca: chặn", err, exc=frappe.PermissionError)
-		_r, err = as_user("A1", P.cancel_draft_order, d1, 0, OC.REASON_PAID_WRONG)
-		passed("L4b người tạo hủy (lý do mới 'Nhập sai đơn đã thanh toán'): được", err,
-			row(d1).docstatus == 2 and OC.REASON_PAID_WRONG in (row(d1).custom_cancel_reason or ""))
+		_r, err = as_user("A1", P.cancel_draft_order, d1, 0, OC.REASON_WRONG_ORDER)
+		passed("L4b người tạo hủy (lý do 'Nhập sai đơn'): được", err,
+			row(d1).docstatus == 2 and OC.REASON_WRONG_ORDER in (row(d1).custom_cancel_reason or ""))
 		d2 = draft("A1")
 		make_old(d2, draft_doc=True)
-		_r, err = as_user("A1", P.cancel_draft_order, d2, 0, "Đặt nhầm")
+		_r, err = as_user("A1", P.cancel_draft_order, d2, 0, "Nhập sai đơn")
 		blocked("L4c CASHIER hủy nháp ca cũ: chặn (chỉ quản lý)", err, "chỉ quản lý", exc=frappe.PermissionError)
 		_r, err = as_user("M", P.cancel_draft_order, d2, 0, "Khác", "")
 		blocked("L4d 'Khác' thiếu ghi chú: chặn", err, "nhập ghi chú")
@@ -249,9 +249,9 @@ def check_invoice_lifecycle():
 
 		print("== L5. Hủy đơn đã thanh toán (cancel_paid_order) ==")
 		p1 = paid("A1")
-		_r, err = as_user("A1", P.cancel_paid_order, p1, "Đặt nhầm")
+		_r, err = as_user("A1", P.cancel_paid_order, p1, "Nhập sai đơn")
 		blocked("L5a CASHIER hủy đơn đã thanh toán: chặn", err, "chỉ quản lý", exc=frappe.PermissionError)
-		_r, err = as_user("ACC", P.cancel_paid_order, p1, "Đặt nhầm")
+		_r, err = as_user("ACC", P.cancel_paid_order, p1, "Nhập sai đơn")
 		blocked("L5b Accounts Manager (không kèm role POS MANAGER / SM): chặn", err, exc=frappe.PermissionError)
 
 		def desk_cancel(name):
@@ -264,7 +264,7 @@ def check_invoice_lifecycle():
 			blocked(f"L5c {key} bấm Cancel chuẩn (không qua MYPOS, không lý do): chặn", err, "chỉ làm bằng nút", exc=frappe.PermissionError)
 		_r, err = as_user("M", P.cancel_paid_order, p1, "")
 		blocked("L5d thiếu lý do: chặn", err, "chọn lý do")
-		_r, err = as_user("M", P.cancel_paid_order, p1, OC.REASON_PAID_WRONG)
+		_r, err = as_user("M", P.cancel_paid_order, p1, OC.REASON_WRONG_ORDER)
 		r1 = row(p1)
 		passed("L5e MANAGER hủy đơn Chưa làm trong ca: Cancelled + payment_status Hủy + lý do 'Thủ công (đã thanh toán)'", err,
 			r1.docstatus == 2 and r1.payment_status == "Hủy" and (r1.custom_cancel_reason or "").startswith(OC.SOURCE_MANUAL_PAID))
@@ -272,7 +272,7 @@ def check_invoice_lifecycle():
 			any("Hủy đơn đã thanh toán" in (c or "") and users["M"] in c for c in comments(p1)))
 		p2 = paid("A1")
 		as_user("K", P.set_kitchen_status, p2, "Đã làm")
-		_r, err = as_user("M", P.cancel_paid_order, p2, "Đặt nhầm")
+		_r, err = as_user("M", P.cancel_paid_order, p2, "Nhập sai đơn")
 		blocked("L5g MANAGER hủy đơn bếp đã làm bằng cancel_paid_order: chặn (dùng Hủy đơn, ghi hao hụt)", err, "chưa làm", "hao hụt")
 		_r, err = as_user("SM", P.cancel_paid_order, p2, "Khác")
 		blocked("L5h System Manager thiếu ghi chú cho 'Khác': chặn", err, "nhập ghi chú")
@@ -289,11 +289,11 @@ def check_invoice_lifecycle():
 		as_user("A1", P.set_kitchen_status, p3, "Đã làm")  # bị chặn (CASHIER), đơn vẫn Chưa làm
 		as_user("K", P.set_kitchen_status, p3, "Đã làm")
 		as_user("A1", P.set_kitchen_status, p3, "Đã hoàn thành")
-		_r, err = as_user("M", P.cancel_paid_order, p3, "Đặt nhầm")
+		_r, err = as_user("M", P.cancel_paid_order, p3, "Nhập sai đơn")
 		blocked("L5j MANAGER hủy đơn Đã hoàn thành: chặn", err, "chưa làm")
 		p4 = paid("A1")
 		make_old(p4)
-		_r, err = as_user("M", P.cancel_paid_order, p4, "Đặt nhầm")
+		_r, err = as_user("M", P.cancel_paid_order, p4, "Nhập sai đơn")
 		blocked("L5k MANAGER hủy đơn ca cũ: chặn", err, "không thuộc ca đang mở")
 		pq = paid("A1", bank=True)
 		res, err = as_user("M", P.cancel_paid_order, pq, "Khách đổi ý")
@@ -304,7 +304,7 @@ def check_invoice_lifecycle():
 		_r, err = as_user("A1", RA.return_order, pr, [{"row": rows_pr[shops["A"]["item"]], "qty": 1}], "Khách đổi ý",
 			frappe.generate_hash(length=24))
 		passed("L5m (chuẩn bị) chủ ca trả 1 món", err)
-		_r, err = as_user("SM", P.cancel_paid_order, pr, "Đặt nhầm")
+		_r, err = as_user("SM", P.cancel_paid_order, pr, "Nhập sai đơn")
 		blocked("L5n Đơn đã có chứng từ trả: chặn hủy (kể cả quản trị)", err, "chứng từ trả")
 
 		print("== L6. Kho + thanh toán sau khi hủy ==")
@@ -341,16 +341,16 @@ def check_invoice_lifecycle():
 		bd = draft("B1", "B")
 		bp = paid("B1", "B")
 		for key, fn, args in (
-			("M", P.cancel_draft_order, (bd, 0, "Đặt nhầm")),
+			("M", P.cancel_draft_order, (bd, 0, "Nhập sai đơn")),
 			("A1", P.pay_cash, (bd,)),
 			("K", P.set_kitchen_status, (bp, "Đã làm")),
 			("M", P.resolve_open_order, (bp, "Không thực hiện được", "x")),
-			("M", P.cancel_paid_order, (bp, "Đặt nhầm")),
+			("M", P.cancel_paid_order, (bp, "Nhập sai đơn")),
 			("A1", P.get_order_detail, (bp,)),
 		):
 			_r, err = as_user(key, fn, *args)
 			blocked(f"L8a {key} {fn.__name__} đơn chi nhánh B: chặn", err, exc=frappe.DoesNotExistError)
-		_r, err = as_user("B1", P.cancel_draft_order, bd, 0, "Đặt nhầm")
+		_r, err = as_user("B1", P.cancel_draft_order, bd, 0, "Nhập sai đơn")
 		passed("L8b thu ngân chi nhánh B hủy nháp của mình: được", err, row(bd).docstatus == 2)
 
 		print("== L9. Quyền DocType + đường vòng ==")
@@ -381,7 +381,7 @@ def check_invoice_lifecycle():
 			g_c and not g_c["can_cancel_paid"] and g_m and g_m["can_cancel_paid"])
 		ok("L10c resolve_outcomes theo trạng thái: Chưa làm -> chỉ 'Không thực hiện được'",
 			g_c and g_c["resolve_outcomes"] == [KS.OUTCOME_FAILED], str(g_c and g_c["resolve_outcomes"]))
-		as_user("M", P.cancel_draft_order, dd, 0, "Đặt nhầm")
+		as_user("M", P.cancel_draft_order, dd, 0, "Nhập sai đơn")
 		as_user("M", P.resolve_open_order, pd, "Không thực hiện được", "dọn")
 
 		print("== L11. Lệnh chỉ đọc liệt kê đơn bất thường ==")

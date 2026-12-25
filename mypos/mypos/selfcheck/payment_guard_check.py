@@ -137,7 +137,7 @@ def check_payment_guard():
 			"fieldname": "sepay_payment_log", "value": '[{"review": "amount_mismatch", "transferAmount": 999999}]'})
 		c.ok("G8 sửa tay nhật ký thanh toán qua REST -> chặn", e is not None and not frappe.db.get_value("POS Invoice", draft["invoice_name"],
 			"sepay_payment_log"), err_text(e))
-		c.as_user("CA", P.cancel_draft_order, draft["invoice_name"], 0, "Đặt nhầm", None)
+		c.as_user("CA", P.cancel_draft_order, draft["invoice_name"], 0, "Nhập sai đơn", None)
 		c.integrity("payment_guard", ["A"], allow_drafts=(o["invoice_name"],))
 	except Exception as ex:  # noqa: BLE001
 		if str(ex).startswith("SKIP"):

@@ -260,7 +260,7 @@ def check_payment_status(pos_profile=None, item_code=None, mode_of_payment=None,
 
 		print("== 4. Hủy đơn nháp (không QR) / hủy đơn đã submit ==")
 		dc = draft()
-		_r, err = as_user("A", P.cancel_draft_order, dc, 0, "Đặt nhầm")
+		_r, err = as_user("A", P.cancel_draft_order, dc, 0, "Nhập sai đơn")
 		r = row(dc)
 		ok("4a cancel_draft_order -> Cancelled + Hủy", err is None and r.docstatus == 2 and r.payment_status == CANCELLED, f"({err or r})")
 		dj = draft()

@@ -37,10 +37,16 @@ def source_auto_pos():
 
 
 REASON_OTHER = "Khác"
-REASON_PAID_WRONG = "Nhập sai đơn đã thanh toán"
-# Một danh sách cho hủy nháp và hủy đơn đã thanh toán (2026-12-07); "Khác" bắt buộc ghi chú. Giao diện: Orders.tsx, pos_invoice.js.
-MANUAL_REASONS = ("Khách đổi ý", "Đặt nhầm", "Khách không lấy", REASON_PAID_WRONG, REASON_OTHER)
+REASON_WRONG_ORDER = "Nhập sai đơn"
+# Một danh sách cho hủy nháp và hủy đơn đã thanh toán còn "Chưa làm" (rút gọn 2026-12-25); "Khác" bắt buộc ghi chú.
+# Giao diện: Orders.tsx, pos_invoice.js. Đơn "Đã làm" có danh sách riêng: order_waste.PREPARED_REASONS.
+MANUAL_REASONS = (REASON_WRONG_ORDER, "Khách đổi ý", REASON_OTHER)
 REASON_LEGACY = "Không ghi lý do (giao diện cũ)"
+
+# Field Select "Lý do hủy" (ô lọc ở danh sách POS Invoice), dùng chung cho MỌI đường hủy tay (2026-12-25, docs/rules/cancel_prepared.md §6).
+# Options của field = hợp của MANUAL_REASONS và order_waste.PREPARED_REASONS. Hủy tự động để trống.
+CANCEL_CHOICE_FIELD = "custom_prepared_cancel_reason"
+CANCEL_CHOICE_FLAG = "mypos_cancel_choice"
 REASON_QR_EXPIRED = "QR hết hạn không thanh toán"
 
 
@@ -88,6 +94,8 @@ def guard_paid_cancel(doc):
 	from .order_waste import apply_cancel_values
 
 	apply_cancel_values(doc)  # hủy đơn "Đã làm" (2026-12-25): lý do / người / giờ / cờ
+	if doc.flags.get(CANCEL_CHOICE_FLAG):  # hủy đơn đã thanh toán còn "Chưa làm" (cancel_paid_order)
+		doc.set(CANCEL_CHOICE_FIELD, doc.flags.get(CANCEL_CHOICE_FLAG))
 
 
 def log_paid_cancel(doc):
@@ -147,7 +155,14 @@ def cancel_draft(invoice_name, reason, source, note=None):
 	frappe.db.set_value(
 		"POS Invoice",
 		invoice_name,
-		{"docstatus": 2, "status": "Cancelled", "custom_cancel_reason": text, "payment_status": PAYMENT_CANCELLED},
+		{
+			"docstatus": 2,
+			"status": "Cancelled",
+			"custom_cancel_reason": text,
+			"payment_status": PAYMENT_CANCELLED,
+			# "Không ghi lý do (giao diện cũ)" không phải lựa chọn của field -> trống
+			CANCEL_CHOICE_FIELD: reason if source == SOURCE_MANUAL and reason in MANUAL_REASONS else None,
+		},
 		update_modified=True,
 	)
 	# Bảng con theo đơn (như hủy thật): truy vấn lọc docstatus dòng con (vd. tồn giữ chỗ POS) không tính nhầm.

@@ -166,7 +166,7 @@ def check_pos_shift_report():
 		frappe.db.commit()
 		draft = as_user("Administrator", lambda: P.create_draft_order([{"item_code": A["item"], "qty": 1, "options": []}], "Take Away",
 			customer_name=A["walk_in"], mode_of_payment=A["mop_cash"], branch_name=A["branch"], price_list=A["price_list"]))["invoice_name"]
-		P.cancel_draft_order(draft, reason="Đặt nhầm")
+		P.cancel_draft_order(draft, reason="Nhập sai đơn")
 		frappe.db.commit()
 
 		# B: ca đang mở của thu ngân tạm

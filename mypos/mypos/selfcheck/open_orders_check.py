@@ -313,10 +313,10 @@ def check_open_orders(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		_r, err = check_closing("A")
 		blocked("6a Còn Draft + đơn 'Chưa làm' -> chặn đóng ca", err, "chưa thanh toán", d1, p8)
 		ok("6b Thông báo chặn không còn nhắc 'Đóng ca bắt buộc'", err is not None and "bắt buộc" not in str(err).lower())
-		_r, err = as_user("M", P.cancel_draft_order, d1, 0, "Khách không lấy")
+		_r, err = as_user("M", P.cancel_draft_order, d1, 0, "Khách đổi ý")
 		s_d1 = st(d1)
-		ok("6c MANAGER hủy Draft có lý do -> Cancelled, 'Thủ công: Khách không lấy'",
-			err is None and s_d1.docstatus == 2 and (s_d1.custom_cancel_reason or "").startswith("Thủ công: Khách không lấy"), f"({err or s_d1})")
+		ok("6c MANAGER hủy Draft có lý do -> Cancelled, 'Thủ công: Khách đổi ý'",
+			err is None and s_d1.docstatus == 2 and (s_d1.custom_cancel_reason or "").startswith("Thủ công: Khách đổi ý"), f"({err or s_d1})")
 		_r, err = as_user("M", P.resolve_open_order, p8, "Không thực hiện được", "Hết sữa")
 		ok("6d MANAGER xử lý đơn 'Chưa làm' có lý do", err is None and st(p8).custom_kitchen_status == "Không thực hiện được", f"({err})")
 		_r, err = check_closing("A")

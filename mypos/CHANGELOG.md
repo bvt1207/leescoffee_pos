@@ -13,6 +13,11 @@
 - Selfcheck `cancel_prepared_check` (44 test).
 
 ### Changed
+- **Lý do hủy đơn (2026-12-25)** — cần `bench migrate` + build + restart: hủy nháp / đơn "Chưa làm" còn 3 lý do Nhập sai đơn, Khách đổi ý, Khác (thay Đặt nhầm,
+  Nhập sai đơn đã thanh toán, Khách không lấy); mọi đường hủy tay ghi vào "Lý do hủy" nên ô lọc ra cả đơn nháp / "Chưa làm" (`docs/rules/cancel_prepared.md` §6).
+- **Bộ lọc danh sách POS Invoice trên Desk (2026-12-25)** — cần `bench migrate` + clear-cache: ô "Trạng thái pha chế" chỉ còn Chưa làm / Đã làm / Đã hoàn
+  thành và không ra phiếu trả hàng; bỏ ô tích "Có tiền về sau khi hủy" (field ẩn, dữ liệu + thông báo quản lý giữ nguyên). Selfcheck
+  `pos_invoice_filter_check` (45 test) (`docs/rules/pos_invoice_hooks.md` §2.1b).
 - **"Trả đơn" (2026-12-25)**: đơn "Đã hoàn thành" và đơn "Đã làm" còn món pha chế không trả được món nào (trước: vẫn trả riêng món quầy); nút ẩn hẳn (`docs/rules/returns.md` §1).
 - `cancel_paid_order` từ chối đơn "Đã làm" với mọi người, kể cả System Manager / Administrator (trước đây quản trị hủy được và nguyên liệu tự hoàn kho).
 

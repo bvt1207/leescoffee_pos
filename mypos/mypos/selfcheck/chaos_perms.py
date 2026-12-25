@@ -68,8 +68,8 @@ def check_chaos_perms():
 			(api + "pos_api.get_stock_availability", {}, SALE),
 			(api + "pos_api.get_order_detail", {"invoice_name": NOPE}, POS),
 			(api + "pos_api.pay_cash", {"invoice_name": NOPE}, SALE),
-			(api + "pos_api.cancel_draft_order", {"invoice_name": NOPE, "reason": "Đặt nhầm"}, SALE),
-			(api + "pos_api.cancel_paid_order", {"invoice_name": NOPE, "reason": "Đặt nhầm"}, MGR),
+			(api + "pos_api.cancel_draft_order", {"invoice_name": NOPE, "reason": "Nhập sai đơn"}, SALE),
+			(api + "pos_api.cancel_paid_order", {"invoice_name": NOPE, "reason": "Nhập sai đơn"}, MGR),
 			(api + "pos_api.generate_qr", {"invoice_name": NOPE}, SALE),
 			(api + "pos_api.get_serve_queue", {}, SALE),
 			(api + "pos_api.get_status_board", {}, POS),
@@ -138,7 +138,7 @@ def check_chaos_perms():
 		c.ok("D20d Q9: thu tiền đơn đã bị sửa giá qua REST -> CHẶN, báo lỗi tiếng Việt (giá khác bảng giá)",
 			pay is None and e is not None and "bảng giá" in str(e) and frappe.db.get_value("POS Invoice", draft_a, "docstatus") == 0,
 			f"{pay} {err_text(e)}")
-		c.as_user("MA", P.cancel_draft_order, draft_a, 0, "Đặt nhầm", None)
+		c.as_user("MA", P.cancel_draft_order, draft_a, 0, "Nhập sai đơn", None)
 		for field, value in (("grand_total", 1), ("paid_amount", 1), ("custom_kitchen_status", "Đã hoàn thành"), ("pos_profile", B["pos_profile"]),
 				("owner", c.uid("CB")), ("redeemed_points", 999)):
 			before = frappe.db.get_value("POS Invoice", paid_a, field)
@@ -208,16 +208,16 @@ def check_chaos_perms():
 			c.ok(f"D22f /pos qty {qty!r} -> lỗi kiểm tra rõ ràng", e is not None and isinstance(e, frappe.ValidationError), err_text(e) if e else
 				f"TẠO được đơn {r and r.get('invoice_name')} tổng {r and r.get('amount')}")
 			if r:
-				c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+				c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 		r, e = c.draft("CA", "A", items=[{"item_code": A["item"], "qty": 10 ** 9, "options": []}])
 		c.ok("D22g /pos qty 1.000.000.000 món không tồn -> chặn (giới hạn số lượng)", e is not None,
 			f"TẠO được đơn {r and r.get('invoice_name')} tổng {r and r.get('amount')}" if r else err_text(e))
 		if r:
-			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 		r, e = c.draft("CA", "A", items=[{"item_code": A["item"], "qty": 0.5, "options": []}])
 		c.ok("D22h /pos qty 0.5 (món đơn vị 'Nos') -> chặn", e is not None, f"TẠO được {r and r.get('invoice_name')}" if r else err_text(e))
 		if r:
-			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 
 		print("== D23. Làm tròn VND ==")
 		ip = frappe.db.get_value("Item Price", {"item_code": A["item_promo"], "price_list": A["price_list"]})
@@ -256,7 +256,7 @@ def check_chaos_perms():
 			_p, e = c.pay_cash("CA", r["invoice_name"])
 			c.ok("D25d Q9: đơn nháp tạo lúc giá 30.000, thu tiền SAU khi Item Price đổi 32.000 -> chặn, nhắc tạo lại đơn",
 				_p is None and e is not None and "bảng giá" in str(e), err_text(e))
-			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Đặt nhầm", None)
+			c.as_user("CA", P.cancel_draft_order, r["invoice_name"], 0, "Nhập sai đơn", None)
 		r3, e = c.draft("CA", "A", price_list=B["price_list"])
 		c.ok("D25e Q9: gửi Price List của chi nhánh khác -> chặn", r3 is None and e is not None and "bảng giá" in str(e).lower(), err_text(e))
 		r4, e = c.draft("CA", "A", items=[{"item_code": B["item"], "qty": 1, "options": []}])
@@ -264,7 +264,7 @@ def check_chaos_perms():
 		frappe.db.set_value("Item Price", ip, "price_list_rate", 30000)
 		frappe.db.commit()
 		if r2:
-			c.as_user("CA", P.cancel_draft_order, r2["invoice_name"], 0, "Đặt nhầm", None)
+			c.as_user("CA", P.cancel_draft_order, r2["invoice_name"], 0, "Nhập sai đơn", None)
 
 		print("== D24. Quanh 00:00 ==")
 		r, e = c.draft("CA", "A")
@@ -279,7 +279,7 @@ def check_chaos_perms():
 		c.ok("D24a thu tiền thành công, ngày ghi sổ = hôm nay (đơn vào ca đang mở)", d.docstatus == 1 and str(d.posting_date) == nowdate(), str(d))
 		c.finish_kitchen(n24)
 		for n in frappe.get_all("POS Invoice", filters={"pos_profile": A["pos_profile"], "docstatus": 0}, pluck="name"):
-			c.as_user("MA", P.cancel_draft_order, n, 1, "Đặt nhầm", None)
+			c.as_user("MA", P.cancel_draft_order, n, 1, "Nhập sai đơn", None)
 		for n in frappe.get_all("POS Invoice", filters={"pos_profile": A["pos_profile"], "docstatus": 1, "is_return": 0}, pluck="name"):
 			c.finish_kitchen(n)
 		expect = set(frappe.get_all("POS Invoice", filters={"pos_profile": A["pos_profile"], "docstatus": 1, "is_return": 0}, pluck="name"))

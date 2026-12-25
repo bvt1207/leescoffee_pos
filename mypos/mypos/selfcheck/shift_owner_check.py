@@ -296,7 +296,7 @@ def check_shift_owner(pos_profile=None, item_code=None, mode_of_payment=None, pr
 		# Từ 2026-11-20 (rules/roles.md §2c): còn đơn nháp -> chặn đóng ca. Hủy 2 đơn thử (Cancelled + lý do) trước mục 4.
 		for inv_name in list(made["invoices"]):
 			if frappe.db.get_value("POS Invoice", inv_name, "docstatus") == 0:
-				_r, err = as_user("A", P.cancel_draft_order, inv_name, 0, "Đặt nhầm")
+				_r, err = as_user("A", P.cancel_draft_order, inv_name, 0, "Nhập sai đơn")
 				ok(f"3e Hủy đơn nháp {inv_name} trước khi đóng ca", err is None,
 					f"({type(err).__name__}: {str(err)[:100]})" if err else "")
 

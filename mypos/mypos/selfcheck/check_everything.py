@@ -84,6 +84,8 @@ def check_everything(include_write=True, only=None):
 		("order_qr_download_check", "check_order_qr_download"),
 		# 2026-12-19: địa chỉ QR đặt món tự động theo request (không :8002 do dev mode), chặn in localhost (docs/rules/order-qr.md §1a)
 		("order_qr_url_check", "check_order_qr_url"),
+		# 2026-12-25: ô lọc "Trạng thái pha chế", "Trả hàng", "Lý do hủy" ở danh sách POS Invoice (docs/rules/pos_invoice_hooks.md §2.1b)
+		("pos_invoice_filter_check", "check_pos_invoice_filters"),
 	]
 	FAIL_RE = re.compile(r"^\s*FAIL\b", re.M)
 	PASS_RE = re.compile(r"^\s*(?:PASS\b|OK\s)", re.M)

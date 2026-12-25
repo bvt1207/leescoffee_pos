@@ -17,7 +17,7 @@
 		"Đã làm": ["Đã hoàn thành", "Không thực hiện được", "Khách không nhận"],
 	};
 	// Khớp order_cancel.MANUAL_REASONS (dùng chung hủy nháp + hủy đơn đã thanh toán). "Khác" bắt buộc ghi chú.
-	const CANCEL_REASONS = ["Khách đổi ý", "Đặt nhầm", "Khách không lấy", "Nhập sai đơn đã thanh toán", "Khác"];
+	const CANCEL_REASONS = ["Nhập sai đơn", "Khách đổi ý", "Khác"];
 	const SOLD_STATUSES = ["Paid", "Credit Note Issued"];
 	const API = "mypos.mypos.api.pos_api.";
 

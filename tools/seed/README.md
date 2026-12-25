@@ -141,7 +141,7 @@ Mode được gán LÚC TẠO ĐƠN (Draft), trước khi chọn "Thu tiền m�
 3. Đơn tiền mặt: chọn "Mang đi" -> Cà phê đen size M -> "Tạo đơn" -> màn Orders mở đúng đơn -> "Thu tiền mặt".
    Ghi lại mã đơn (ACC-PSINV-...).
 4. Đơn QR: "Mang đi" -> Trà chanh size L -> "Tạo đơn" -> bấm "Thanh toán QR" -> kỳ vọng báo lỗi chưa cấu hình SePay
-   (Branch chưa bật SePay). Ghi lại mã đơn (Draft), xem Payments (bước 6), rồi "Hủy đơn" (lý do "Đặt nhầm") để đơn
+   (Branch chưa bật SePay). Ghi lại mã đơn (Draft), xem Payments (bước 6), rồi "Hủy đơn" (lý do "Nhập sai đơn") để đơn
    Draft không chặn đóng ca.
 5. Lặp 2-4 với `thungan.nguyenhue@example.com` (cửa sổ ẩn danh mới).
 6. Xem Payments trên Desk: `http://localhost:8002/app/pos-invoice` -> lọc POS Profile -> mở đơn -> bảng "Payments"

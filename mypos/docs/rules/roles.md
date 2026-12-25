@@ -142,7 +142,7 @@ Nguồn sự thật là `PERMS` trong patch; sửa bảng này thì sửa cả p
   "Hủy đơn: … Bởi …". Lý do lưu ở Custom Field `custom_cancel_reason` (read only, hiện khi docstatus 2) theo tiền tố:
   `Thủ công: <lý do>[ — <ghi chú>]`, `Tự động (QR hết hạn): QR hết hạn không thanh toán`, `Tự động (quá 2 giờ): Tự hủy quá 2 giờ`.
   - [Inference, đọc mã ERPNext] Hook `on_cancel` không chạy nhưng không cần: Draft chưa có GL / tồn kho / điểm; tồn giữ chỗ POS và đóng ca chỉ lấy docstatus 1.
-- `pos_api.cancel_draft_order(invoice_name, force, reason, note)` (Orders luôn gửi lý do: Khách đổi ý / Đặt nhầm / Khách không lấy / Khác + ghi chú;
+- `pos_api.cancel_draft_order(invoice_name, force, reason, note)` (Orders luôn gửi lý do: Nhập sai đơn / Khách đổi ý / Khác + ghi chú, ghi cả vào "Lý do hủy";
   `reason=None` → "Không ghi lý do (giao diện cũ)"). Job `order_cancel.auto_cancel_stale_drafts` (cron `*/5`) dùng cùng hàm.
 - Đã bỏ (2026-11-23, không có trong app này): DocType `MYPOS Order Cancel Log`, Report `MYPOS Review Queue`, Custom Field `needs_review`,
   trạng thái "Đã đóng ca chưa xử lý".
@@ -160,7 +160,7 @@ Nguồn sự thật là `PERMS` trong patch; sửa bảng này thì sửa cả p
 
 - Không còn Report "MYPOS Review Queue", cờ `needs_review`, job nhắc mỗi giờ. Quản lý dùng **list view chuẩn của POS Invoice**:
   - Bộ lọc chuẩn: POS Profile (Property Setter fixture `POS Invoice-pos_profile-in_standard_filter`), Trạng thái pha chế
-    (`custom_kitchen_status`, `in_standard_filter`), "Có tiền về sau khi hủy" (`custom_late_payment`).
+    (`custom_kitchen_status`, 3 lựa chọn, không ra phiếu trả). Ô "Có tiền về sau khi hủy" đã bỏ 2026-12-25 (`pos_invoice_hooks.md` §2.1b).
   - 3 nút "Lọc nhanh" (`pos_invoice_list.js`, `doctype_list_js`) **đã bỏ 2026-11-26** (chủ dự án quyết định): dùng bộ lọc chuẩn ở trên.
 - Form POS Invoice (`public/js/pos_invoice.js`, chỉ manager): Draft → nút **"Hủy đơn"** (lý do; "Khác" bắt buộc ghi chú; đơn "Đang chờ" QR phải tích
   xác nhận → `force=1`) → `pos_api.cancel_draft_order`. Đơn đã thu tiền đang rỗng / Chưa làm / Đã làm → nút **"Xử lý đơn"** (kết quả theo trạng thái
@@ -200,7 +200,7 @@ server throw, `get_order_detail` trả cờ cho giao diện). Kiểm tra: `selfc
   Đường ghi bằng `db_set` (thanh toán, trả đơn, đơn đã gộp) không chạy hook.
 - **Hủy đơn đã thanh toán**: `pos_api.cancel_paid_order(invoice, reason, note)` — chỉ POS MANAGER (+ SM / Administrator); Accounts Manager không kèm
   2 role này bị chặn. Luôn chặn: đơn đã gộp khi đóng ca, đơn đã có chứng từ trả. Lý do: `order_cancel.MANUAL_REASONS` (dùng chung với hủy nháp,
-  thêm "Nhập sai đơn đã thanh toán"; "Khác" bắt buộc ghi chú) → `custom_cancel_reason` = "Thủ công (đã thanh toán): …" + Comment (lý do, trạng thái
+  Nhập sai đơn / Khách đổi ý / Khác; "Khác" bắt buộc ghi chú) → `custom_cancel_reason` = "Thủ công (đã thanh toán): …" + Comment (lý do, trạng thái
   pha chế, người, giờ). Hook `before_cancel` (`order_cancel.guard_paid_cancel`) chặn mọi đường hủy khác (nút Cancel Desk, REST) cho MỌI user — chỉ
   code server đặt được `doc.flags.mypos_cancel_reason`. Đơn chuyển khoản: hủy được, hoàn tiền làm tay (giữ "chỉ hoàn tiền mặt" cho trả hàng).
 - **Đơn "Đã làm" (2026-12-25)**: không hủy bằng `cancel_paid_order` nữa, kể cả System Manager / Administrator; thu ngân chỉ hủy kèm tạo lại đơn

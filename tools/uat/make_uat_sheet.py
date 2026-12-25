@@ -124,8 +124,8 @@ tc(CA, CA_NH, "/pos", "Đơn 3 (thử lỗi): Tại quán, chọn lại thẻ NH
    "Đơn này để dùng ở bước hủy nháp bên dưới (để nháp)")
 tc(KI, KI_NH, "/pos/kitchen", "Đơn 2: 'Đã làm'", "Đơn 2", "Thu ngân nhận toast 'Bàn NH1 sẵn sàng phục vụ'")
 tc(CA, CA_NH, "Pha chế > tab Đã làm", "Đơn 2: 'Đã hoàn thành'", "Đơn 2", "Thẻ NH1 trả về Sẵn sàng (chọn lại được ở đơn mới)")
-tc(CA, CA_NH, "Đơn hàng > đơn nháp (đơn 3) > Hủy", "Lý do 'Đặt nhầm' > Xác nhận", "Đơn 3",
-   "Đơn chuyển Đã hủy; thẻ NH2 trả lại; Desk: custom_cancel_reason = 'Thủ công: Đặt nhầm'")
+tc(CA, CA_NH, "Đơn hàng > đơn nháp (đơn 3) > Hủy", "Lý do 'Nhập sai đơn' > Xác nhận", "Đơn 3",
+   "Đơn chuyển Đã hủy; thẻ NH2 trả lại; Desk: custom_cancel_reason = 'Thủ công: Nhập sai đơn'")
 tc(CA, CA_NH, "/pos", "Đơn 4 (KM + topping + giảm hóa đơn): Mang đi. Trà sữa trân châu M x2; Trà đào cam sả L x2 chọn Topping Thạch; Latte L x1. Xem giỏ",
    "TS trân châu M 35.000 x2 (+ tặng 1); Trà đào L 35.000 x2 + Thạch 5.000 x2; Latte L 40.000",
    "Giỏ có dòng tặng 'Trà sữa trân châu · M' 0đ; Phụ thu topping 10.000; Giảm hóa đơn 5% = 9.000 (tính trên tiền món 180.000, không gồm topping); Tổng 181.000",
@@ -235,7 +235,7 @@ tc(CA, CA_NH, "MYPOS Cashier > Shift > POS Closing Entry > + Add", "Chọn POS O
    "Bị chặn, liệt kê đơn nháp (và đơn Đã thanh toán còn Chưa làm / Đã làm nếu có)")
 tc(CA, CA_NH, "POS Closing Entry > Save (chưa Submit)", "Lưu phiếu khi còn đơn 'Cần xử lý' (đơn chuyển dư ở mục 6)", "—",
    "Hộp cảnh báo (không chặn) liệt kê đơn nháp 'Cần xử lý'; nhưng đơn nháp kênh quầy vẫn chặn Submit như mọi đơn nháp")
-tc(CA, CA_NH, "Đơn hàng", "Hủy đơn nháp Cà phê đen S (lý do 'Đặt nhầm'); hủy đơn 'Cần xử lý' (tick xác nhận đã hoàn tiền tay); kết thúc mọi đơn còn Chưa làm / Đã làm", "—",
+tc(CA, CA_NH, "Đơn hàng", "Hủy đơn nháp Cà phê đen S (lý do 'Nhập sai đơn'); hủy đơn 'Cần xử lý' (tick xác nhận đã hoàn tiền tay); kết thúc mọi đơn còn Chưa làm / Đã làm", "—",
    "Không còn đơn dở")
 tc(CA, CA_NH, "POS Closing Entry > bảng thanh toán", "Nhập Closing Amount = Expected cho Cash và QR Bank Transfer > Submit",
    "Tiền mặt dự kiến (ERPNext) = 500.000 đầu ca + các đơn tiền mặt",

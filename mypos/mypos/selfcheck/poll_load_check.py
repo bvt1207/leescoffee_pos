@@ -295,7 +295,7 @@ def check_poll_load(pos_profile=None, item_code=None, mode_of_payment=None, pric
 		changed("4d set_kitchen_status Đã hoàn thành (A) -> đổi", prof1, lambda: as_user("A", P.set_kitchen_status, d[0], "Đã hoàn thành"))
 		dc = draft("A")
 		changed("4e Hủy Draft (cancel_draft_order, set_value không chạy hook) -> đổi", prof1,
-			lambda: as_user("A", P.cancel_draft_order, dc, 0, "Đặt nhầm"))
+			lambda: as_user("A", P.cancel_draft_order, dc, 0, "Nhập sai đơn"))
 		ps = paid("A")
 
 		def _cancel_submitted():

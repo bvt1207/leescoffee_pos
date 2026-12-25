@@ -73,6 +73,16 @@ Field chỉ đọc, `no_copy`, server bỏ giá trị nhập tay (`guard_fields`
   truy vấn trên field này (`replacement_of`), không lưu thêm.
 - Chi tiết đơn /pos: "Đơn tạo lại: #…" và "Tạo lại từ đơn #…" bấm được. Desk: hai link ở đầu form.
 - Danh sách POS Invoice: ô lọc "Hủy sau pha chế", "Lý do hủy"; nhãn cam "Hủy sau pha chế". Đơn hủy trước 2026-12-25 không có cờ.
+- **"Lý do hủy" (`custom_prepared_cancel_reason`) dùng chung cho mọi đường hủy tay** (2026-12-25): 5 lựa chọn Nhập sai đơn, Pha nhầm, Khách đổi ý, Khách
+  không nhận, Khác. Mỗi luồng có danh sách riêng, server từ chối lý do của luồng kia:
+
+  | Luồng | Lý do nhận | Hằng |
+  |---|---|---|
+  | Hủy nháp, hủy đơn đã thanh toán còn "Chưa làm" | Nhập sai đơn, Khách đổi ý, Khác (bắt buộc ghi chú) | `order_cancel.MANUAL_REASONS` |
+  | Hủy đơn "Đã làm" (tạo lại / không tạo lại) | Pha nhầm, Khách đổi ý, Khách không nhận, Khác (bắt buộc ghi chú) | `order_waste.PREPARED_REASONS` |
+
+  Hủy tự động (QR hết hạn, quá 2 giờ) và client cũ không gửi lý do: để trống. `custom_cancel_reason` vẫn là nhật ký (nguồn + lý do + ghi chú). Cờ "Hủy sau
+  pha chế" không gắn cho đơn nháp / "Chưa làm". Kiểm: `pos_invoice_filter_check` F6.
 - Mỗi lần hủy đơn có món đã pha → Notification Log cho quản lý chi nhánh, kèm mã đơn thay.
 
 ## 7. Lưu ý

@@ -101,6 +101,10 @@ Nguyên tắc không được vi phạm:
   Entry Material Issue theo `packed_items`, TK `Branch.waste_expense_account`), món quầy hoàn hoặc "Không hoàn"; "Hủy không tạo lại" (`cancel_prepared_order`) chỉ
   quản lý; "Trả đơn" chặn + ẩn với "Đã hoàn thành" và "Đã làm" có món pha chế (`docs/rules/cancel_prepared.md`, `returns.md` §1). Selfcheck
   `cancel_prepared_check` → 44 test. Nâng cấp: migrate + điền TK ở Branch + build + restart. Tồn đọng: hàng tặng không trừ kho khi đóng ca (`stock.md` §7).
+- 2026-12-25 (vẫn 0.5.0): ô lọc "Trạng thái pha chế" ở danh sách POS Invoice còn 3 lựa chọn, không ra phiếu trả; ẩn "Có tiền về sau khi hủy"
+  (`docs/rules/pos_invoice_hooks.md` §2.1b). Selfcheck `pos_invoice_filter_check` → 45 test. Nâng cấp: migrate + clear-cache.
+- 2026-12-25 (vẫn 0.5.0): lý do hủy nháp / "Chưa làm" còn Nhập sai đơn, Khách đổi ý, Khác; mọi đường hủy tay ghi vào ô lọc "Lý do hủy"
+  (`docs/rules/cancel_prepared.md` §6). Nâng cấp: migrate + build + restart.
 - Tồn đọng đã biết: Sales Invoice trả thẳng (CASHIER / MANAGER có create + submit Sales Invoice) chưa chặn (`docs/rules/returns.md` §5) — rủi ro đã biết:
   CASHIER phải giữ Create / Submit Sales Invoice và POS Invoice vì ERPNext gộp đơn khi đóng ca + dựng chứng từ trả dưới chính user thu ngân (đã kiểm
   2026-12-07, `docs/rules/roles.md` §2f); muốn thu hẹp cần API đóng ca / trả hàng chạy quyền cao; hoàn chuyển khoản làm tay (Mode of Payment Bank âm) chưa làm; MYPOS Menu tra giá cố định VND (`docs/rules/menu.md` §2); role POS DISPLAY cho TV `/pos/status` (`docs/rules/order_status.md` §6);
